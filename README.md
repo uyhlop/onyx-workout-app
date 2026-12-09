@@ -63,7 +63,7 @@ On Android/Chrome, use **⋮ → Install app**.
 - **Next.js 16** (App Router), **TypeScript**, **Tailwind CSS v4**, **lucide-react**
 - **Static export** (`output: "export"`): the app is a single client-rendered page, so it has no server and no API.
 - **localStorage** persistence through a tiny external store (`useSyncExternalStore`)
-- **Service worker** generated at build time (`scripts/generate-sw.mjs`). It precaches the app shell, the hashed assets, the icons and the manifest, and serves them cache-first, so launching at the gym never waits on the network. New deploys install a new versioned cache, and the app shows an **Update** prompt.
+- **Service worker** (`scripts/generate-sw.mjs`), generated before each build with a unique version. At install it caches the app shell, the icons, the manifest and every hashed asset the page references, and serves them cache-first, so launching at the gym never waits on the network. New deploys install a new versioned cache, and the app shows an **Update** prompt.
 - Charts are hand-written SVG (no chart library), with tap-for-details and screen-reader data tables.
 
 ```

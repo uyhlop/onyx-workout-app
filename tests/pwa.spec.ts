@@ -44,8 +44,11 @@ test.describe("PWA + offline", () => {
       expect((await request.get(u)).status(), u).toBe(200);
     }
     const sw = await (await request.get("/sw.js")).text();
-    const list = JSON.parse(sw.match(/const PRECACHE = (\[.*\]);/)![1]) as string[];
-    for (const u of list) expect((await request.get(u)).status(), u).toBe(200);
+    const shell = JSON.parse(sw.match(/const SHELL = (\[.*\]);/)![1]) as string[];
+    const html = await (await request.get("/")).text();
+    const assets = [...html.matchAll(/(?:src|href)="(\/_next\/[^"]+)"/g)].map((m) => m[1]);
+    expect(assets.length).toBeGreaterThan(3);
+    for (const u of [...shell, ...assets]) expect((await request.get(u)).status(), u).toBe(200);
   });
 
   test("works fully offline after first load, including logging and reopening", async ({ page, context, errors }) => {
