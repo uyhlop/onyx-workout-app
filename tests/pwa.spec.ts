@@ -1,0 +1,86 @@
+import { expect, test } from "./fixtures";
+
+test.describe("PWA + offline", () => {
+  test.use({ serviceWorkers: "allow" });
+
+  test("installable manifest, icons and iOS meta", async ({ page, request, errors }) => {
+    void errors;
+    await page.goto("/");
+    const href = await page.locator('link[rel="manifest"]').getAttribute("href");
+    expect(href).toBeTruthy();
+    const m = await (await request.get(href!)).json();
+    expect(m.name).toBeTruthy();
+    expect(m.short_name).toBeTruthy();
+    expect(m.start_url).toBe("/");
+    expect(m.display).toBe("standalone");
+    expect(m.background_color).toBe("#111110");
+    const sizes = m.icons.map((i: { sizes: string }) => i.sizes);
+    expect(sizes).toEqual(expect.arrayContaining(["192x192", "512x512"]));
+    expect(m.icons.some((i: { purpose: string }) => i.purpose === "maskable")).toBe(true);
+    for (const icon of m.icons) {
+      const r = await request.get(icon.src);
+      expect(r.status(), icon.src).toBe(200);
+      expect(r.headers()["content-type"]).toBe("image/png");
+    }
+    await expect(page.locator('meta[name="viewport"]')).toHaveAttribute("content", /viewport-fit=cover/);
+    await expect(page.locator('meta[name="mobile-web-app-capable"], meta[name="apple-mobile-web-app-capable"]').first()).toHaveAttribute("content", "yes");
+    await expect(page.locator('meta[name="apple-mobile-web-app-status-bar-style"]')).toHaveCount(1);
+    const apple = await page.locator('link[rel="apple-touch-icon"]').getAttribute("href");
+    expect((await request.get(apple!)).status()).toBe(200);
+    await expect(page.locator('meta[name="theme-color"]')).toHaveCount(1);
+  });
+
+  test("no broken links or resources", async ({ page, request, errors }) => {
+    void errors;
+    await page.goto("/");
+    const urls = await page.evaluate(() => [
+      ...Array.from(document.querySelectorAll<HTMLLinkElement>("link[href]")).map((l) => l.href),
+      ...Array.from(document.querySelectorAll<HTMLScriptElement>("script[src]")).map((s) => s.src),
+      ...Array.from(document.querySelectorAll<HTMLAnchorElement>("a[href]")).map((a) => a.href),
+    ]);
+    for (const u of new Set(urls)) {
+      const url = new URL(u);
+      if (url.hash && url.pathname === "/") continue; // in-app tab links
+      expect((await request.get(u)).status(), u).toBe(200);
+    }
+    const sw = await (await request.get("/sw.js")).text();
+    const list = JSON.parse(sw.match(/const PRECACHE = (\[.*\]);/)![1]) as string[];
+    for (const u of list) expect((await request.get(u)).status(), u).toBe(200);
+  });
+
+  test("works fully offline after first load, including logging and reopening", async ({ page, context, errors }) => {
+    void errors;
+    await page.goto("/");
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+    });
+    await page.reload(); // now controlled by the service worker
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+
+    await context.setOffline(true);
+    await page.reload();
+    await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
+    const start = page.getByTestId("start-workout");
+    if (await start.count()) {
+      await start.click();
+      const row = page.getByTestId("set-row").filter({ has: page.getByRole("button", { name: /Set 1 options/ }) }).first();
+      await row.getByTestId("weight-input").fill("100");
+      await row.getByTestId("reps-input").fill("10");
+      await row.getByTestId("complete-set").click();
+      await expect(row).toHaveAttribute("data-done", "true");
+      await page.reload();
+      await expect(page.getByTestId("set-row").filter({ has: page.getByRole("button", { name: /Set 1 options/ }) }).first()).toHaveAttribute("data-done", "true");
+    } else {
+      // Recovery day: the checklist still works offline
+      await page.getByRole("checkbox", { name: /Light walk/ }).click();
+      await page.reload();
+      await expect(page.getByRole("checkbox", { name: /Light walk/ })).toHaveAttribute("aria-checked", "true");
+    }
+    // Every tab renders offline
+    for (const t of ["Program", "History", "Progress", "Settings"]) {
+      await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: t, exact: true }).click();
+      await expect(page.locator("h1").first()).toHaveText(t);
+    }
+    await context.setOffline(false);
+  });
+});

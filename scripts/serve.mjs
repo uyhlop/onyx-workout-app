@@ -1,0 +1,32 @@
+// Minimal static server for the `out/` export (local preview and Playwright tests).
+import { createServer } from "node:http";
+import { readFile, stat } from "node:fs/promises";
+import { extname, join, normalize } from "node:path";
+
+const ROOT = new URL("../out/", import.meta.url).pathname;
+const PORT = Number(process.env.PORT || 3000);
+const TYPES = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
+  ".webmanifest": "application/manifest+json", ".png": "image/png", ".svg": "image/svg+xml", ".ico": "image/x-icon",
+  ".txt": "text/plain", ".woff2": "font/woff2",
+};
+
+createServer(async (req, res) => {
+  const path = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  let file = normalize(join(ROOT, path));
+  if (!file.startsWith(ROOT)) return res.writeHead(403).end();
+  try {
+    if ((await stat(file)).isDirectory()) file = join(file, "index.html");
+  } catch {
+    try { await stat(file + ".html"); file += ".html"; } catch { /* 404 below */ }
+  }
+  try {
+    const body = await readFile(file);
+    const headers = { "Content-Type": TYPES[extname(file)] || "application/octet-stream" };
+    if (path === "/sw.js") headers["Cache-Control"] = "no-cache";
+    else if (path.startsWith("/_next/static/")) headers["Cache-Control"] = "public, max-age=31536000, immutable";
+    res.writeHead(200, headers).end(body);
+  } catch {
+    res.writeHead(404, { "Content-Type": "text/html" }).end(await readFile(join(ROOT, "404.html")).catch(() => "Not found"));
+  }
+}).listen(PORT, () => console.log(`Serving out/ on http://localhost:${PORT}`));
