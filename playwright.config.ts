@@ -9,7 +9,7 @@ export default defineConfig({
   workers: 4,
   reporter: [["list"], ["html", { open: "never", outputFolder: "playwright-report" }]],
   use: {
-    baseURL: `http://localhost:${PORT}`,
+    baseURL: process.env.BASE_URL ?? `http://localhost:${PORT}`,
     trace: "off",
     serviceWorkers: "block",
   },

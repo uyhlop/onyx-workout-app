@@ -99,6 +99,8 @@ npm run dev        # development server (the service worker is disabled in dev)
 
 ```bash
 npm run build && npx playwright test
+# against a deployment:
+BASE_URL=https://workout-app-iota-six-71.vercel.app npx playwright test
 ```
 
 There are **34 Playwright tests**, all passing (see [`docs/test-results.txt`](docs/test-results.txt)):
@@ -125,6 +127,8 @@ vercel --prod          # from this folder; accept the detected Next.js settings
 
 **Option B — Git**
 Push this folder to a GitHub repository. Then go to vercel.com → **Add New… → Project**, import the repository, keep the defaults (framework Next.js, build command `npm run build`), and click **Deploy**.
+
+**Live:** https://workout-app-iota-six-71.vercel.app
 
 Open the resulting `https://<project>.vercel.app` on your phone and follow the iPhone install steps above. HTTPS (which Vercel provides) is required for the service worker.
 
