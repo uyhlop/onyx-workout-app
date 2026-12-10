@@ -1,12 +1,13 @@
 # Onyx — Six-Day Training
 
-A mobile-first, offline-first workout tracker for a six-day Push/Pull/Legs program. Built to be opened at the gym every day, used one-handed, and kept forever with no account, subscription or server.
+A mobile-first, offline-first workout tracker for a six-day Push/Pull/Legs program. It works fully offline with no account. Sign in (optional) to sync across devices, bring in Apple Health workouts, and connect ChatGPT or Claude to log and review training.
 
 <p>
   <img src="docs/screenshots/01-today.png" width="200" alt="Today dashboard">
   <img src="docs/screenshots/02-workout-logging.png" width="200" alt="Logging sets with rest timer">
   <img src="docs/screenshots/08-progress.png" width="200" alt="Progress analytics">
   <img src="docs/screenshots/11-workout-light.png" width="200" alt="Light mode">
+  <img src="docs/screenshots/13-health.png" width="200" alt="Health tab with imported Apple Health workouts (synthetic data)">
 </p>
 
 All screenshots are in [`docs/screenshots/`](docs/screenshots). They were captured at iPhone size (390×844 @2x) with sample history.
@@ -98,47 +99,34 @@ npm run dev        # development server (the service worker is disabled in dev)
 ## Tests
 
 ```bash
-npm run build && npx playwright test
-# against a deployment:
-BASE_URL=https://workout-app-iota-six-71.vercel.app npx playwright test
+npm run build && npx playwright test                       # 44 browser tests
+ONYX_TEST_DATABASE_URL=postgresql://… npx playwright test -c playwright.unit.config.ts
+                                                           # 37 unit, database and API tests
+BASE_URL=https://workout-app-iota-six-71.vercel.app npx playwright test   # against a deployment
 ```
 
-There are **34 Playwright tests**, all passing (see [`docs/test-results.txt`](docs/test-results.txt)):
+- **Browser (44):** layout at 6 widths in both themes, the full workout flow, rest timer, persistence and backups, offline PWA, and every tab, including Health. Also auth links: expired and missing codes, opening in another browser, tokens removed from the URL, and email links working inside the installed app. Any console error fails a test.
+- **Database (10)** on Postgres 16 with the real migrations: import and validation (missing values stay null), cross-source dedupe, replay, user isolation through RLS, privilege boundaries, time-zone weekly totals, deletion and rate limits.
+- **API (14):** the OAuth flow as ChatGPT runs it (CIMD, PKCE, `iss`, resource) and dynamic client registration. Also single-use codes, refresh rotation with reuse detection, revocation, scopes, open-redirect and SSRF guards, all 10 MCP tools, the iOS import endpoint (idempotency, revoked devices, CORS) and consent rate limits.
+- **Unit (13):** sync merge, plain-text logging, auth redirects, and the Apple Health export reader (units, chunking, zip, a 40 MB file).
 
-- **Layout:** widths 320, 375, 390, 430, 768 and 1440 px in dark and light mode. Every tab plus the workout logger is checked for no horizontal overflow, no clipped text, no 44 px touch-target violations, and the bottom nav never covering content.
-- **Full workout:** start → log all 23 sets → RIR → undo (toast and re-tap) → drop set → delete set → notes → finish → summary → history → reload → next week. Checks that weights are pre-filled, previous values are shown, and the increase suggestion is applied only when tapped.
-- **Input handling:** substitution, input validation, discard confirmation, reduced volume.
-- **Rest timer:** countdown, pause/resume, ±15 s, skip; accuracy with JS frozen while the wall clock advances (simulated screen lock); survives a reload; vibration fires once; auto-dismisses; warm-ups don't start it.
-- **Persistence:** reload, closing the tab, uncommitted values. Backup export, delete with confirmation, restore, and CSV content. Invalid and newer-schema backups are rejected, and legacy data is migrated.
-- **PWA:** manifest, icons and iOS meta tags; no broken links or precache URLs; **fully offline** reload, logging and reopening with the service worker active.
-- **Customization and other screens:** program editing, the exercise library with equipment filtering, recovery day, cardio calorie estimate, check-in advice, and analytics range filters plus the empty state.
-- Every test fails on any console error.
+All test data is synthetic (`tests/fixtures/`).
 
-## Deploy to Vercel (free)
+## Deploy
 
-There are no environment variables, databases or paid services. `vercel.json` sets no-cache headers for `sw.js` and the manifest. `vercel build` was verified locally: it produces the static output, including `sw.js`.
+Two free Vercel projects plus a free Supabase project. Setup, config and the
+assistant connector are described in **[docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)**.
 
-**Option A — CLI**
-```bash
-npm i -g vercel
-vercel login
-vercel --prod          # from this folder; accept the detected Next.js settings
-```
-
-**Option B — Git**
-Push this folder to a GitHub repository. Then go to vercel.com → **Add New… → Project**, import the repository, keep the defaults (framework Next.js, build command `npm run build`), and click **Deploy**.
-
-**Live:** https://workout-app-iota-six-71.vercel.app
-
-Open the resulting `https://<project>.vercel.app` on your phone and follow the iPhone install steps above. HTTPS (which Vercel provides) is required for the service worker.
+- App (this folder): https://workout-app-iota-six-71.vercel.app
+- API (`server/`): https://onyx-api-sigma.vercel.app (MCP endpoint `/mcp`)
+- iOS companion source: [`ios/`](ios/README.md) (not compiled yet)
 
 ## Known limitations
 
-- **No cross-device sync.** Data lives only in this browser on this device. Use **Settings → Export backup** regularly, and import it to move to a new phone.
-- **iOS storage:** if you only use it in a Safari tab (not installed), Safari may clear site data after weeks of not visiting. Installing to the Home Screen avoids that. Clearing Safari website data or deleting the Home Screen app also deletes your history, so keep backups.
-- **Background alerts:** browsers suspend web apps in the background. On iPhone, the rest-end sound and vibration can't fire while the app is closed or the screen is locked (iOS Safari has no Vibration API). The timer is always correct when you return. Notifications are best-effort on Android and in installed iOS 16.4+ apps, and are not guaranteed for an offline timer.
-- **Haptics on iPhone** are limited to light taps on iOS 18+, through the native switch-control technique. Android uses the Vibration API.
-- **No Apple Health or Google Fit integration.** An ordinary web app can't read them. Cardio entries are logged manually.
-- **No exercise images.** No properly licensed illustration set is bundled, so the library relies on written instructions rather than fabricated or hot-linked images.
-- **Estimates:** e1RM (Epley) and calories (MET) are estimates, not measurements. Recovery advice is general guidance, not medical advice.
-- Pull-ups and other bodyweight lifts log *added* load. Record assisted-machine settings in the exercise notes.
+- **Apple Health needs the iOS companion for automatic sync.** Websites can't read HealthKit. Until you build `ios/` in Xcode, use **Health → Import** with the Health app's export.zip, or paste from ChatGPT. The companion source hasn't been compiled or run.
+- **Email on Supabase's free tier:** the built-in mailer sends about 2 emails an hour and only to team members of the Supabase organization. To let other people sign up, or to customise emails, add free custom SMTP (for example Resend) in Supabase → Auth → SMTP.
+- **ChatGPT connectors:** OpenAI limits custom MCP connectors to certain plans and workspaces, and these rules change. The connector is tested with a standards-compliant client, but not inside ChatGPT itself. See docs/INTEGRATIONS.md.
+- **iOS storage:** in a Safari tab (not installed), Safari may clear site data after weeks away. Installing to the Home Screen or signing in avoids losing it.
+- **Background alerts:** iPhone can't play the rest-end sound or vibrate while the app is closed or locked. The timer is still correct when you come back.
+- **Estimates:** e1RM (Epley) and manual-entry calories (MET) are estimates. Imported health data is stored exactly as measured, never estimated.
+- Pull-ups and other bodyweight lifts log *added* load.
