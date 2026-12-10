@@ -216,13 +216,16 @@ test("authorization code flow: PKCE enforced, code single-use, iss + state retur
   expect(rows[0].n).toBe(0);
 });
 
-test("MCP: lists all ten tools and logs, reads and summarises workouts", async () => {
+test("MCP: lists all tools and logs, reads and summarises workouts", async () => {
   const init = await mcp(access, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
   expect(init.status).toBe(200);
   const list = await mcp(access, "tools/list");
   const names = (list.body.result.tools as { name: string }[]).map((t) => t.name).sort();
   expect(names).toEqual(
-    ["delete_workout", "get_cardio_progress", "get_sync_status", "get_training_history", "get_weekly_summary", "get_workout", "import_workouts", "list_workouts", "log_workout", "update_workout"].sort(),
+    [
+      "delete_workout", "get_cardio_progress", "get_exercise_history", "get_personal_records", "get_strength_session", "get_sync_status", "get_training_history",
+      "get_user_profile", "get_weekly_summary", "get_workout", "get_workout_routines", "import_workouts", "list_workouts", "log_strength_workout", "log_workout", "update_workout",
+    ].sort(),
   );
 
   const logged = await tool(access, "log_workout", { workout: { ...run5k, external_id: undefined } });
@@ -278,7 +281,8 @@ test("users only ever see their own data", async () => {
 test("read-only grant can't write; refresh can only narrow scope", async () => {
   const ro = await tokens(await authorize({ scope: "onyx.read" }));
   expect(ro.body.scope).toBe("onyx.read");
-  expect(ro.body.refresh_token).toBeUndefined(); // no offline_access requested
+  // MCP clients ask only for the scopes in the 401 challenge; they still get a refresh token.
+  expect(ro.body.refresh_token).toMatch(/^onyx_rt_/);
   const w = await tool(ro.body.access_token, "log_workout", { workout: treadmill });
   expect(w.isError).toBe(true);
   expect(w.content[0].text).toContain("onyx.write");

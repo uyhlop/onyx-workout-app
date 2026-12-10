@@ -39,7 +39,8 @@ export function protectedResourceMetadata(cfg: Config) {
   return {
     resource: cfg.resource,
     authorization_servers: [cfg.base],
-    scopes_supported: SUPPORTED_SCOPES,
+    // MCP: don't advertise offline_access here; refresh tokens are issued regardless.
+    scopes_supported: [SCOPES.read, SCOPES.write],
     bearer_methods_supported: ["header"],
     resource_name: "Onyx workouts",
     resource_documentation: `${cfg.base}/`,
@@ -218,7 +219,7 @@ async function parseAuthorize(d: OAuthDeps, p: URLSearchParams): Promise<{ ok: A
 const SCOPE_TEXT: Record<string, string> = {
   [SCOPES.read]: "See your workouts, weekly totals, cardio progress, training history and sync status",
   [SCOPES.write]: "Log, import, edit and delete workouts in your Onyx account",
-  [SCOPES.offline]: "Stay connected until you disconnect it (you can revoke access anytime in Onyx → Settings → Health)",
+  [SCOPES.offline]: "Stay connected until you disconnect it",
 };
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -228,6 +229,7 @@ function consentPage(d: OAuthDeps, client: Client, a: AuthzRequest, opts: { erro
   const signed = sign(d.cfg.formKey, a);
   const scopes = a.scope
     .split(" ")
+    .filter((s) => s !== SCOPES.offline)
     .map((s) => `<li>${esc(SCOPE_TEXT[s] ?? s)}</li>`)
     .join("");
   const body = `
@@ -236,6 +238,7 @@ function consentPage(d: OAuthDeps, client: Client, a: AuthzRequest, opts: { erro
   <h1>Connect ${esc(client.client_name)} to Onyx?</h1>
   <p class="muted">${esc(client.client_name)} (${esc(host)}) is asking to:</p>
   <ul>${scopes}</ul>
+  <p class="muted small">${esc(client.client_name)} stays connected until you disconnect it in Onyx → Settings → Connections &amp; imports.</p>
   <p class="muted small">Health data you share with ${esc(client.client_name)} is handled under its own privacy terms. Onyx never shares your password.</p>
   <form method="post" action="/oauth/authorize">
     <input type="hidden" name="req" value="${esc(signed)}">
