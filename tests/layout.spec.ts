@@ -2,7 +2,7 @@ import { navDoesNotCoverContent, noClippedText, noHorizontalOverflow, openApp, t
 import { seed } from "./seed";
 
 const WIDTHS = [320, 375, 390, 430, 768, 1440];
-const TABS = ["Today", "Program", "History", "Progress", "Settings"];
+const TABS = ["Today", "Program", "History", "Progress", "Health", "Settings"];
 
 for (const width of WIDTHS) {
   for (const theme of ["dark", "light"] as const) {

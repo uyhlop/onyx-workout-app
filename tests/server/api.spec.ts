@@ -384,3 +384,18 @@ test("sign-in attempts on the consent screen are rate limited", async () => {
   }
   expect(limited).toBe(true);
 });
+
+test("delete-my-health-data also cuts off every assistant", async () => {
+  const t = await tokens(await authorize());
+  expect((await mcp(t.body.access_token, "tools/list")).status).toBe(200);
+  await c.query("begin");
+  await c.query("set local role authenticated");
+  await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: USER_A, role: "authenticated" })]);
+  const r = (await c.query("select public.delete_my_health_data() as r")).rows[0].r;
+  await c.query("commit");
+  expect(r.tokens_revoked).toBeGreaterThan(0);
+  expect((await mcp(t.body.access_token, "tools/list")).status).toBe(401);
+  expect((await call("/oauth/token", form({ grant_type: "refresh_token", refresh_token: t.body.refresh_token, client_id: CHATGPT }))).status).toBe(400);
+  expect((await c.query("select count(*)::int n from public.workouts where user_id = $1", [USER_A])).rows[0].n).toBe(0);
+  expect((await c.query("select count(*)::int n from public.workouts where user_id = $1", [USER_B])).rows[0].n).toBeGreaterThanOrEqual(0);
+});

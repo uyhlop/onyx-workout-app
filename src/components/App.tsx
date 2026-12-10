@@ -1,12 +1,13 @@
 "use client";
 
-import { ChartLine, CalendarDays, Dumbbell, History, Settings as SettingsIcon } from "lucide-react";
+import { ChartLine, CalendarDays, Dumbbell, HeartPulse, History, Settings as SettingsIcon } from "lucide-react";
 import { useEffect, useSyncExternalStore } from "react";
 import { haptic, installAudioUnlock } from "@/lib/feedback";
 import { initSync } from "@/lib/sync";
 import { flush, store, useApp, useSaveError } from "@/lib/store";
 import type { Theme } from "@/lib/types";
 import { cx } from "@/lib/utils";
+import { HealthScreen } from "./screens/Health";
 import { HistoryScreen } from "./screens/History";
 import { ProgramScreen } from "./screens/Program";
 import { ProgressScreen } from "./screens/Progress";
@@ -15,12 +16,13 @@ import { TodayScreen } from "./screens/Today";
 import { RestTimerBar } from "./RestTimer";
 import { toast, Toasts } from "./ui";
 
-export type Tab = "today" | "program" | "history" | "progress" | "settings";
+export type Tab = "today" | "program" | "history" | "progress" | "health" | "settings";
 const TABS: { id: Tab; label: string; Icon: typeof Dumbbell }[] = [
   { id: "today", label: "Today", Icon: Dumbbell },
   { id: "program", label: "Program", Icon: CalendarDays },
   { id: "history", label: "History", Icon: History },
   { id: "progress", label: "Progress", Icon: ChartLine },
+  { id: "health", label: "Health", Icon: HeartPulse },
   { id: "settings", label: "Settings", Icon: SettingsIcon },
 ];
 
@@ -134,6 +136,7 @@ export function App() {
         {tab === "program" && <ProgramScreen data={data} />}
         {tab === "history" && <HistoryScreen data={data} />}
         {tab === "progress" && <ProgressScreen data={data} />}
+        {tab === "health" && <HealthScreen data={data} />}
         {tab === "settings" && <SettingsScreen data={data} />}
         {saveError && (
           <p role="alert" className="mx-5 mt-4 rounded-2xl bg-danger/15 p-3 text-sm text-danger">

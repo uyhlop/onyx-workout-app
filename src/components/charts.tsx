@@ -50,7 +50,20 @@ export interface LinePoint {
   label: string;
 }
 
-export function LineChart({ points, unit, title, height = 170 }: { points: LinePoint[]; unit: string; title: string; height?: number }) {
+export function LineChart({
+  points,
+  unit,
+  title,
+  height = 170,
+  format,
+}: {
+  points: LinePoint[];
+  unit: string;
+  title: string;
+  height?: number;
+  /** Formats values for ticks, the readout and the data table. Defaults to plain numbers. */
+  format?: (v: number) => string;
+}) {
   const [sel, setSel] = useState<number | null>(null);
   if (points.length === 0) return null;
   const pad = { l: 40, r: 12, t: 10, b: 24 };
@@ -78,7 +91,7 @@ export function LineChart({ points, unit, title, height = 170 }: { points: LineP
   return (
     <figure>
       <Readout>
-        {active.label} · {fmtNum(active.y, 1)} {unit}
+        {active.label} · {format ? format(active.y) : fmtNum(active.y, 1)} {unit}
         {sel === null && <span className="ml-1 font-normal text-muted">(latest)</span>}
       </Readout>
       <svg
@@ -94,7 +107,7 @@ export function LineChart({ points, unit, title, height = 170 }: { points: LineP
           <g key={i}>
             <line x1={pad.l} x2={W - pad.r} y1={sy(t)} y2={sy(t)} stroke="var(--line)" strokeWidth={1} strokeDasharray={i === 0 ? undefined : "2 4"} />
             <text x={pad.l - 6} y={sy(t) + 4} textAnchor="end" fontSize={11} fill="var(--muted)" className="tnum">
-              {fmtCompact(t)}
+              {format ? format(t) : fmtCompact(t)}
             </text>
           </g>
         ))}
@@ -120,7 +133,7 @@ export function LineChart({ points, unit, title, height = 170 }: { points: LineP
           </text>
         )}
       </svg>
-      <DataTable caption={title} headers={["Date", unit]} rows={points.map((p) => [p.label, fmtNum(p.y, 1)])} />
+      <DataTable caption={title} headers={["Date", unit]} rows={points.map((p) => [p.label, format ? format(p.y) : fmtNum(p.y, 1)])} />
     </figure>
   );
 }
