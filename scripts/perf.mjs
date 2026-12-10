@@ -1,7 +1,7 @@
 // Repeatable performance baseline: initial JS size and time to a usable Today screen
 // with 4x CPU throttling (median of 5 cold loads). Usage: npm run build && node scripts/perf.mjs
 import { chromium } from "@playwright/test";
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { spawn } from "node:child_process";
 

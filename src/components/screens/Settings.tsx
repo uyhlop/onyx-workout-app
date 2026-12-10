@@ -127,6 +127,32 @@ export function SettingsScreen({ data }: { data: AppData }) {
               ]}
             />
           </div>
+          <div className="flex items-center justify-between gap-3 py-1">
+            <span className="text-[16px]">Distance unit</span>
+            <Segmented
+              className="w-36"
+              label="Distance unit"
+              value={s.distanceUnit}
+              onChange={(u) => updateSettings({ distanceUnit: u })}
+              options={[
+                { value: "mi", label: "mi" },
+                { value: "km", label: "km" },
+              ]}
+            />
+          </div>
+          <div className="flex items-center justify-between gap-3 py-1">
+            <span className="text-[16px]">Effort scale</span>
+            <Segmented
+              className="w-36"
+              label="Effort scale"
+              value={s.effort}
+              onChange={(v) => updateSettings({ effort: v })}
+              options={[
+                { value: "rir", label: "RIR" },
+                { value: "rpe", label: "RPE" },
+              ]}
+            />
+          </div>
           <div className="flex items-center justify-between gap-2 py-1">
             <span className="text-[16px]">Upper-body increment</span>
             <Stepper label="upper-body increment" value={s.incUpper} min={0.5} max={20} step={s.unit === "kg" ? 0.5 : 2.5} onChange={(v) => updateSettings({ incUpper: v })} format={(v) => `${v} ${s.unit}`} />

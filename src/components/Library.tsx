@@ -6,8 +6,8 @@ import { useMemo, useState } from "react";
 import { allExercises, EQUIPMENT_LABEL, getExercise, isAvailable, MUSCLE_LABEL } from "@/lib/exercises";
 import { restFor } from "@/lib/program";
 import { store } from "@/lib/store";
-import { computeRecords } from "@/lib/training";
-import type { AppData, Equipment, ExerciseDef, LoadClass, Muscle } from "@/lib/types";
+import { computeRecords, e1rm, exerciseHistory, fmtSeconds, isCounted, setSeconds, trackingOf } from "@/lib/training";
+import type { AppData, Equipment, ExerciseDef, LoadClass, Muscle, Tracking } from "@/lib/types";
 import { cx, fmtDate, fmtNum, fmtRest, uid } from "@/lib/utils";
 import { Button, Chip, Field, inputCls, Segmented, Sheet, toast } from "./ui";
 
@@ -136,6 +136,7 @@ function CustomExerciseForm({ onDone, initialName }: { onDone: () => void; initi
   const [muscle, setMuscle] = useState<Muscle>("chest");
   const [equipment, setEquipment] = useState<Equipment>("machine");
   const [loadClass, setLoadClass] = useState<LoadClass>("isolation");
+  const [tracking, setTracking] = useState<Tracking>("reps");
   const save = () => {
     const n = name.trim();
     if (!n) return toast("Give the exercise a name.");
@@ -153,6 +154,7 @@ function CustomExerciseForm({ onDone, initialName }: { onDone: () => void; initi
       safety: [],
       alternatives: [],
       custom: true,
+      ...(tracking !== "reps" ? { tracking, bodyweight: true } : {}),
     };
     store.update((d) => ({ ...d, customExercises: [...d.customExercises, ex] }), true);
     toast(`${n} added to your library`);
@@ -190,6 +192,18 @@ function CustomExerciseForm({ onDone, initialName }: { onDone: () => void; initi
             { value: "heavy", label: "Heavy" },
             { value: "moderate", label: "Compound" },
             { value: "isolation", label: "Isolation" },
+          ]}
+        />
+      </Field>
+      <Field label="Each set records">
+        <Segmented
+          label="Set tracking"
+          value={tracking}
+          onChange={setTracking}
+          options={[
+            { value: "reps", label: "Weight × reps" },
+            { value: "time", label: "Time" },
+            { value: "distance", label: "Distance" },
           ]}
         />
       </Field>
@@ -320,7 +334,21 @@ function ExerciseInfo({ data, id, onOpen }: { data: AppData; id: string; onOpen:
                 <p className="text-[12px] text-muted">{fmtDate(rec.bestWeight.at)}</p>
               </div>
             )}
-            {rec.mostReps && (
+            {rec.longestHold && (
+              <div className="rounded-2xl border border-line p-3">
+                <p className="text-[12px] text-muted">Longest hold</p>
+                <p className="tnum text-[17px] font-bold">{fmtSeconds(rec.longestHold.value)}</p>
+                <p className="text-[12px] text-muted">{fmtDate(rec.longestHold.at)}</p>
+              </div>
+            )}
+            {rec.longestDistance && (
+              <div className="rounded-2xl border border-line p-3">
+                <p className="text-[12px] text-muted">Longest distance</p>
+                <p className="tnum text-[17px] font-bold">{fmtNum(rec.longestDistance.value)} m</p>
+                <p className="text-[12px] text-muted">{fmtDate(rec.longestDistance.at)}</p>
+              </div>
+            )}
+            {rec.mostReps && trackingOf(ex) === "reps" && (
               <div className="rounded-2xl border border-line p-3">
                 <p className="text-[12px] text-muted">Most reps</p>
                 <p className="tnum text-[17px] font-bold">{rec.mostReps.value}</p>
@@ -334,6 +362,7 @@ function ExerciseInfo({ data, id, onOpen }: { data: AppData; id: string; onOpen:
           </div>
         </section>
       )}
+      <RecentSessions data={data} id={id} />
       <List title="How to" items={ex.instructions} ordered />
       <List title="Common mistakes" items={ex.mistakes} />
       <List title="Safety" items={ex.safety} />
@@ -361,5 +390,38 @@ function ExerciseInfo({ data, id, onOpen }: { data: AppData; id: string; onOpen:
         </section>
       )}
     </div>
+  );
+}
+
+/** The last few times this exercise was trained: date, sets, best estimated 1RM. */
+function RecentSessions({ data, id }: { data: AppData; id: string }) {
+  const tracking = trackingOf(getExercise(id, data.customExercises));
+  const hist = useMemo(() => exerciseHistory(data.sessions, id, 8), [data.sessions, id]);
+  if (!hist.length) return null;
+  return (
+    <section className="mt-6" data-testid="exercise-history">
+      <h3 className="mb-2 text-[13px] font-semibold uppercase tracking-[0.08em] text-muted">History</h3>
+      <ul className="divide-y divide-line/60 rounded-2xl border border-line">
+        {hist.map(({ session, ex }) => {
+          const sets = ex.sets.filter(isCounted);
+          const text = sets
+            .map((s) => {
+              const w = s.weight != null ? fmtNum(s.weight, 2) : "BW";
+              if (tracking === "time") return `${w} × ${fmtSeconds(setSeconds(s, tracking))}`;
+              if (tracking === "distance") return `${w} × ${s.distanceM ?? "—"} m`;
+              return `${w} × ${s.reps ?? "—"}`;
+            })
+            .join(", ");
+          const best = Math.max(0, ...sets.map((s) => e1rm(s.weight, s.reps)));
+          return (
+            <li key={session.id} className="flex items-baseline gap-3 px-3 py-2.5">
+              <span className="w-16 shrink-0 text-[13px] text-muted">{fmtDate(session.startedAt, { month: "short", day: "numeric" })}</span>
+              <span className="tnum min-w-0 flex-1 text-[14px]">{text}</span>
+              {best > 0 && <span className="tnum shrink-0 text-[12px] text-muted">est. 1RM {fmtNum(best)}</span>}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }

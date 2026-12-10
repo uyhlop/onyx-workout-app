@@ -1,8 +1,8 @@
 "use client";
 
-import { Bike, Check, ChevronRight, Clock, Flame, HeartPulse, MessageSquareText, Play, Repeat, Thermometer } from "lucide-react";
+import { Bike, Check, ChevronRight, Clock, Flame, HeartPulse, MessageSquareText, Play, Plus, Repeat, Thermometer } from "lucide-react";
 import { useMemo, useState } from "react";
-import { startWorkout } from "@/lib/actions";
+import { startEmptyWorkout, startWorkout } from "@/lib/actions";
 import { MuscleMap } from "../MuscleMap";
 import { getExercise, MUSCLE_LABEL } from "@/lib/exercises";
 import { RECOVERY_ITEMS } from "@/lib/program";
@@ -119,9 +119,22 @@ function Dashboard({ data }: { data: AppData }) {
           ) : (
             <RecoveryDay data={data} />
           )}
-          <Button variant="ghost" className="mt-2 w-full" onClick={() => setPickOpen(true)}>
-            <Repeat size={18} /> Choose a different day
-          </Button>
+          <div className="mt-2 grid grid-cols-2 gap-1">
+            <Button variant="ghost" className="px-1" onClick={() => setPickOpen(true)}>
+              <Repeat size={18} /> Other day
+            </Button>
+            <Button
+              variant="ghost"
+              className="px-1"
+              data-testid="start-empty"
+              onClick={() => {
+                startEmptyWorkout();
+                window.scrollTo({ top: 0 });
+              }}
+            >
+              <Plus size={18} /> Empty workout
+            </Button>
+          </div>
           <Button variant="ghost" className="w-full" onClick={() => setTextOpen(true)} data-testid="text-log">
             <MessageSquareText size={18} /> Already trained? Tell it what you did
           </Button>

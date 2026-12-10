@@ -12,6 +12,7 @@ const MET: Record<CardioType, Record<Intensity, number>> = {
   stairmaster: { easy: 6, moderate: 8.8, hard: 10.5 },
   walking: { easy: 3, moderate: 3.8, hard: 5 },
   rowing: { easy: 4.8, moderate: 7, hard: 8.5 },
+  elliptical: { easy: 4.6, moderate: 5, hard: 7 },
   other: { easy: 4, moderate: 6, hard: 8 },
 };
 

@@ -1,14 +1,15 @@
 "use client";
 
-import { Bike, Flame, HeartPulse, Utensils, History as HistoryIcon, Plus, Thermometer, Trash2, Trophy } from "lucide-react";
+import { Bike, Flame, HeartPulse, Utensils, History as HistoryIcon, Pencil, Plus, Thermometer, Trash2, Trophy } from "lucide-react";
 import { useMemo, useState } from "react";
 import { deleteSession } from "@/lib/actions";
 import { getExercise } from "@/lib/exercises";
 import { store } from "@/lib/store";
-import { e1rm, isCounted, sessionDuration, sessionPRs, sessionVolume, sessionWorkingSets } from "@/lib/training";
+import { e1rm, fmtSeconds, isCounted, sessionDuration, sessionPRs, sessionVolume, sessionWorkingSets, setSeconds, trackingOf } from "@/lib/training";
 import type { Activity, AppData, Session } from "@/lib/types";
 import { cx, fmtCompact, fmtDate, fmtDuration, fmtNum, fmtWeight } from "@/lib/utils";
 import { ActivitySheet, type ActivityKind } from "../ActivityLog";
+import { SessionEditor } from "../SessionEditor";
 import { MEAL_LABEL } from "../Calories";
 import { Button, Card, Confirm, Empty, ScreenHeader, Segmented, Sheet, toast } from "../ui";
 
@@ -86,12 +87,19 @@ export function HistoryScreen({ data }: { data: AppData }) {
 
 function SessionSheet({ data, session, onClose }: { data: AppData; session: Session | null; onClose: () => void }) {
   const [confirm, setConfirm] = useState(false);
+  const [editing, setEditing] = useState(false);
   const unit = data.settings.unit;
+  const effort = data.settings.effort ?? "rir";
+  const close = () => {
+    setEditing(false);
+    onClose();
+  };
   const prs = useMemo(() => (session ? sessionPRs(session, data.sessions) : []), [session, data.sessions]);
   return (
     <>
-      <Sheet open={!!session} onClose={onClose} full title={session?.dayName}>
-        {session && (
+      <Sheet open={!!session} onClose={close} full title={editing ? `Edit ${session?.dayName ?? ""}` : session?.dayName}>
+        {session && editing && <SessionEditor key={session.id} data={data} session={session} onDone={() => setEditing(false)} />}
+        {session && !editing && (
           <div className="pb-4" data-testid="session-detail">
             <p className="text-[14px] text-muted">
               {fmtDate(session.startedAt, { weekday: "long", month: "long", day: "numeric", year: "numeric" })} ·{" "}
@@ -102,7 +110,7 @@ function SessionSheet({ data, session, onClose }: { data: AppData; session: Sess
               {[
                 ["Duration", fmtDuration(sessionDuration(session))],
                 ["Sets", String(sessionWorkingSets(session))],
-                ["Volume", `${fmtCompact(sessionVolume(session))}`],
+                ["Volume", `${fmtCompact(sessionVolume(session))} ${unit}`],
               ].map(([k, v]) => (
                 <div key={k} className="rounded-2xl bg-field p-3">
                   <p className="text-[12px] text-muted">{k}</p>
@@ -116,9 +124,11 @@ function SessionSheet({ data, session, onClose }: { data: AppData; session: Sess
                 <span className="font-normal text-ink-2">{prs.map((p) => getExercise(p.exerciseId, data.customExercises).name).join(", ")}</span>
               </p>
             )}
+            {session.notes && <p className="mt-3 whitespace-pre-wrap text-[14px] text-ink-2" data-testid="session-notes">{session.notes}</p>}
             <div className="mt-4 space-y-3">
               {session.exercises.map((e) => {
                 const ex = getExercise(e.exerciseId, data.customExercises);
+                const tracking = trackingOf(ex);
                 let n = 0;
                 return (
                   <section key={e.uid} className="rounded-2xl border border-line p-3">
@@ -129,8 +139,8 @@ function SessionSheet({ data, session, onClose }: { data: AppData; session: Sess
                         <tr className="text-left text-[11px] uppercase tracking-wider text-muted">
                           <th className="w-10 py-1 font-semibold">Set</th>
                           <th className="py-1 font-semibold">{unit}</th>
-                          <th className="py-1 font-semibold">Reps</th>
-                          <th className="py-1 font-semibold">RIR</th>
+                          <th className="py-1 font-semibold">{tracking === "time" ? "Time" : tracking === "distance" ? "Dist" : "Reps"}</th>
+                          <th className="py-1 font-semibold">{effort === "rpe" ? "RPE" : "RIR"}</th>
                           <th className="py-1 text-right font-semibold">e1RM</th>
                         </tr>
                       </thead>
@@ -142,8 +152,10 @@ function SessionSheet({ data, session, onClose }: { data: AppData; session: Sess
                             <tr key={s.id} className={cx(s.kind === "warmup" && "text-muted")}>
                               <td className="py-1 font-semibold">{label}</td>
                               <td className="py-1">{s.weight === null ? "BW" : fmtWeight(s.weight)}</td>
-                              <td className="py-1">{s.reps ?? "—"}</td>
-                              <td className="py-1">{s.rir ?? "—"}</td>
+                              <td className="py-1">
+                                {tracking === "time" ? fmtSeconds(setSeconds(s, tracking)) : tracking === "distance" ? (s.distanceM != null ? `${s.distanceM} m` : "—") : (s.reps ?? "—")}
+                              </td>
+                              <td className="py-1">{s.rir == null ? "—" : effort === "rpe" ? 10 - s.rir : s.rir}</td>
                               <td className="py-1 text-right text-muted">{est ? fmtNum(est, 0) : ""}</td>
                             </tr>
                           );
@@ -155,7 +167,10 @@ function SessionSheet({ data, session, onClose }: { data: AppData; session: Sess
                 );
               })}
             </div>
-            <Button variant="danger" className="mt-6 w-full" onClick={() => setConfirm(true)}>
+            <Button className="mt-6 w-full" onClick={() => setEditing(true)} data-testid="edit-session">
+              <Pencil size={18} /> Edit workout
+            </Button>
+            <Button variant="danger" className="mt-2 w-full" onClick={() => setConfirm(true)}>
               <Trash2 size={18} /> Delete workout
             </Button>
           </div>
@@ -171,7 +186,7 @@ function SessionSheet({ data, session, onClose }: { data: AppData; session: Sess
         onConfirm={() => {
           if (session) deleteSession(session.id);
           setConfirm(false);
-          onClose();
+          close();
           toast("Workout deleted");
         }}
       />
@@ -195,6 +210,7 @@ function activityText(a: Activity, unit: string): { title: string; detail: strin
 
 function ActivityList({ data }: { data: AppData }) {
   const [del, setDel] = useState<string | null>(null);
+  const [edit, setEdit] = useState<Activity | null>(null);
   const list = [...data.activities].sort((a, b) => b.at - a.at);
   if (!list.length)
     return (
@@ -217,6 +233,11 @@ function ActivityList({ data }: { data: AppData }) {
                 </p>
                 {a.notes && <p className="truncate text-[13px] text-ink-2">{a.notes}</p>}
               </div>
+              {(a.kind === "cardio" || a.kind === "sauna" || a.kind === "checkin") && (
+                <button type="button" aria-label={`Edit ${title}`} onClick={() => setEdit(a)} className="flex size-11 items-center justify-center rounded-full text-muted active:bg-field">
+                  <Pencil size={18} />
+                </button>
+              )}
               <button type="button" aria-label={`Delete ${title}`} onClick={() => setDel(a.id)} className="flex size-11 items-center justify-center rounded-full text-muted active:bg-field">
                 <Trash2 size={18} />
               </button>
@@ -224,6 +245,7 @@ function ActivityList({ data }: { data: AppData }) {
           );
         })}
       </Card>
+      <ActivitySheet data={data} kind={edit && edit.kind !== "food" && edit.kind !== "burn" ? edit.kind : null} editing={edit ?? undefined} onClose={() => setEdit(null)} />
       <Confirm
         open={!!del}
         title="Delete entry?"
