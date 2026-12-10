@@ -24,6 +24,8 @@ export function defaultSettings(): Settings {
     equipment: [...ALL_EQUIPMENT],
     notifications: false,
     calorieGoal: null,
+    distanceUnit: "mi",
+    effort: "rir",
   };
 }
 
@@ -70,7 +72,10 @@ export function migrate(raw: unknown): AppData {
     v = doc.schemaVersion as number;
   }
   const base = defaultData();
-  const settings = { ...base.settings, ...((doc.settings as object) ?? {}) } as Settings;
+  const rawSettings = (doc.settings as Partial<Settings>) ?? {};
+  const settings = { ...base.settings, ...rawSettings } as Settings;
+  // Older documents had no distance unit: follow the weight unit they chose.
+  if (!rawSettings.distanceUnit) settings.distanceUnit = settings.unit === "kg" ? "km" : "mi";
   const program = (doc.program as AppData["program"]) ?? base.program;
   if (!Array.isArray(program.days) || program.days.length !== 7) throw new DataError("Backup program is malformed.");
   const sessions = Array.isArray(doc.sessions) ? (doc.sessions as AppData["sessions"]) : [];

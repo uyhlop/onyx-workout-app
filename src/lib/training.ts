@@ -1,6 +1,6 @@
 import { getExercise } from "./exercises";
 import { reducedSets } from "./program";
-import type { AppData, ExerciseDef, ProgramDay, ProgramExercise, Session, SessionExercise, SetEntry, Settings } from "./types";
+import type { AppData, ExerciseDef, ProgramDay, ProgramExercise, Session, SessionExercise, SetEntry, Settings, Tracking } from "./types";
 import { addDays, roundTo, startOfDay, startOfWeek, uid, weekdayIndex } from "./utils";
 
 /** Epley estimated 1RM. Only meaningful for 1–15 reps with external load. */
@@ -11,6 +11,27 @@ export function e1rm(weight: number | null, reps: number | null): number {
 }
 
 export const isCounted = (s: SetEntry) => s.done && s.kind !== "warmup";
+
+export function trackingOf(ex: ExerciseDef): Tracking {
+  return ex.tracking ?? "reps";
+}
+
+/**
+ * Seconds held for a timed set. Before timed sets existed the plank told
+ * people to log seconds as reps, so for timed exercises an old set's reps
+ * are read as seconds (read-only fallback; stored data is never rewritten).
+ */
+export function setSeconds(s: SetEntry, tracking: Tracking): number | null {
+  if (s.durationSec != null) return s.durationSec;
+  return tracking === "time" ? s.reps : null;
+}
+
+/** "45 s", "1:30" */
+export function fmtSeconds(sec: number | null | undefined): string {
+  if (sec == null) return "—";
+  if (sec < 60) return `${sec} s`;
+  return `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
+}
 
 export function setVolume(s: SetEntry): number {
   if (!isCounted(s)) return 0;
@@ -79,6 +100,10 @@ export function buildSessionExercise(pe: ProgramExercise, data: AppData, reduced
     rir: null,
     done: false,
   }));
+  if (trackingOf(getExercise(pe.exerciseId, data.customExercises)) !== "reps") {
+    // Timed / distance sets: no generated warm-ups.
+    return { uid: uid(), exerciseId: pe.exerciseId, sets: working, repMin: pe.repMin, repMax: pe.repMax, repNote: pe.repNote, restSec: pe.restSec, targetSets, notes: "" };
+  }
   const top = working[0]?.weight ?? null;
   const pcts = pe.warmupSets >= 2 ? [0.5, 0.75] : pe.warmupSets === 1 ? [0.6] : [];
   const warmups = pcts.map((p) => warmupSet(top, p, data.settings));
@@ -136,6 +161,8 @@ export function increment(ex: ExerciseDef, settings: Settings): number {
 export function recommend(data: AppData, exerciseId: string, repMax: number, targetSets: number, before = Infinity): Recommendation | null {
   const prev = lastPerformance(data.sessions, exerciseId, before);
   const ex = getExercise(exerciseId, data.customExercises);
+  // Weight/rep progression only makes sense for rep-based sets.
+  if (trackingOf(ex) !== "reps") return null;
   if (!prev) return { kind: "first", from: null, to: null, message: "First time: pick a weight you could lift for 2–3 more reps than the top of the range." };
   const working = prev.ex.sets.filter((s) => s.done && s.kind === "working");
   if (working.length === 0) return null;
@@ -163,6 +190,9 @@ export interface ExerciseRecord {
   bestE1rm: { value: number; at: number } | null;
   bestSetVolume: { value: number; at: number } | null;
   mostReps: { value: number; weight: number | null; at: number } | null;
+  /** Longest timed set (seconds) and longest distance set (metres). */
+  longestHold: { value: number; at: number } | null;
+  longestDistance: { value: number; at: number } | null;
   sessions: number;
 }
 
@@ -175,7 +205,7 @@ export function computeRecords(sessions: Session[]): Map<string, ExerciseRecord>
       if (!done.length) continue;
       let r = map.get(e.exerciseId);
       if (!r) {
-        r = { exerciseId: e.exerciseId, bestWeight: null, bestE1rm: null, bestSetVolume: null, mostReps: null, sessions: 0 };
+        r = { exerciseId: e.exerciseId, bestWeight: null, bestE1rm: null, bestSetVolume: null, mostReps: null, longestHold: null, longestDistance: null, sessions: 0 };
         map.set(e.exerciseId, r);
       }
       r.sessions++;
@@ -188,6 +218,10 @@ export function computeRecords(sessions: Session[]): Map<string, ExerciseRecord>
         const v = w * reps;
         if (v > 0 && (!r.bestSetVolume || v > r.bestSetVolume.value)) r.bestSetVolume = { value: v, at: s.startedAt };
         if (reps > 0 && (!r.mostReps || reps > r.mostReps.value)) r.mostReps = { value: reps, weight: x.weight, at: s.startedAt };
+        const sec = x.durationSec ?? 0;
+        if (sec > 0 && (!r.longestHold || sec > r.longestHold.value)) r.longestHold = { value: sec, at: s.startedAt };
+        const m = x.distanceM ?? 0;
+        if (m > 0 && (!r.longestDistance || m > r.longestDistance.value)) r.longestDistance = { value: m, at: s.startedAt };
       }
     }
   }
@@ -196,7 +230,7 @@ export function computeRecords(sessions: Session[]): Map<string, ExerciseRecord>
 
 export interface PRHit {
   exerciseId: string;
-  type: "weight" | "e1rm" | "reps";
+  type: "weight" | "e1rm" | "reps" | "time" | "distance";
   value: number;
   previous: number;
 }
@@ -217,6 +251,12 @@ export function sessionPRs(session: Session, all: Session[]): PRHit[] {
     if (rec.bestWeight && maxW > rec.bestWeight.value) hits.push({ exerciseId: e.exerciseId, type: "weight", value: maxW, previous: rec.bestWeight.value });
     else if (rec.bestE1rm && maxE > rec.bestE1rm.value + 0.01) hits.push({ exerciseId: e.exerciseId, type: "e1rm", value: maxE, previous: rec.bestE1rm.value });
     else if (!maxW && rec.mostReps && maxR > rec.mostReps.value) hits.push({ exerciseId: e.exerciseId, type: "reps", value: maxR, previous: rec.mostReps.value });
+    else {
+      const maxS = Math.max(0, ...done.map((x) => x.durationSec ?? 0));
+      const maxM = Math.max(0, ...done.map((x) => x.distanceM ?? 0));
+      if (rec.longestHold && maxS > rec.longestHold.value) hits.push({ exerciseId: e.exerciseId, type: "time", value: maxS, previous: rec.longestHold.value });
+      else if (rec.longestDistance && maxM > rec.longestDistance.value) hits.push({ exerciseId: e.exerciseId, type: "distance", value: maxM, previous: rec.longestDistance.value });
+    }
   }
   return hits;
 }
@@ -268,6 +308,43 @@ export function dayMuscles(day: ProgramDay, custom: ExerciseDef[]) {
   const set = new Set<string>();
   for (const pe of day.exercises) for (const m of getExercise(pe.exerciseId, custom).primary) set.add(m);
   return [...set];
+}
+
+/** Past sessions of one exercise, newest first. */
+export function exerciseHistory(sessions: Session[], exerciseId: string, limit = 8): { session: Session; ex: SessionExercise }[] {
+  const out: { session: Session; ex: SessionExercise }[] = [];
+  for (const s of completed(sessions)) {
+    const ex = s.exercises.find((e) => e.exerciseId === exerciseId && e.sets.some(isCounted));
+    if (ex) out.push({ session: s, ex });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+/** Superset letters ("A", "B", …) by order of first appearance; ungrouped exercises are absent. */
+export function supersetLabels(s: Session): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const e of s.exercises) if (e.group && !map.has(e.group)) map.set(e.group, String.fromCharCode(65 + map.size));
+  return map;
+}
+
+/**
+ * Keep superset groups valid after exercises move or disappear: a group must be
+ * a contiguous run of 2+ exercises. Anything else loses its group.
+ */
+export function normalizeGroups(exercises: SessionExercise[]): void {
+  const seen = new Set<string>();
+  let i = 0;
+  while (i < exercises.length) {
+    const g = exercises[i].group;
+    let j = i + 1;
+    while (g && j < exercises.length && exercises[j].group === g) j++;
+    if (g) {
+      if (seen.has(g) || j - i < 2) for (let k = i; k < j; k++) delete exercises[k].group;
+      else seen.add(g);
+    }
+    i = j;
+  }
 }
 
 export function sessionProgress(s: Session) {

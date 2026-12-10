@@ -80,7 +80,7 @@ test.describe("PWA + offline", () => {
       await expect(page.getByRole("checkbox", { name: /Light walk/ })).toHaveAttribute("aria-checked", "true");
     }
     // Every tab renders offline
-    for (const t of ["Program", "History", "Progress", "Health", "Settings"]) {
+    for (const t of ["Program", "History", "Progress", "Settings"]) {
       await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: t, exact: true }).click();
       await expect(page.locator("h1").first()).toHaveText(t);
     }

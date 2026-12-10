@@ -4,14 +4,28 @@ import { getExercise } from "./exercises";
 import { makeProgramExercise } from "./program";
 import { store, updateActive } from "./store";
 import { skipRest, startRest } from "./timer";
-import { buildSession, buildSessionExercise, lastPerformance } from "./training";
+import { buildSession, buildSessionExercise, lastPerformance, normalizeGroups, trackingOf } from "./training";
 import type { ProgramDay, Session, SetEntry, SetKind } from "./types";
-import { uid } from "./utils";
+import { uid, weekdayIndex } from "./utils";
 
 export function startWorkout(day: ProgramDay, reduced: boolean) {
   const d = store.get();
   if (d.active) return;
   store.set({ ...d, active: buildSession(d, day, reduced), timer: null }, true);
+}
+
+/** A workout with no exercises yet, for unplanned sessions. */
+export function startEmptyWorkout(name = "Workout") {
+  const d = store.get();
+  if (d.active) return;
+  const s: Session = { id: uid(), weekday: weekdayIndex(), dayName: name, startedAt: Date.now(), reducedVolume: false, exercises: [], notes: "" };
+  store.set({ ...d, active: s, timer: null }, true);
+}
+
+export function setWorkoutNotes(notes: string) {
+  updateActive((s) => {
+    s.notes = notes;
+  });
 }
 
 /** Removes unlogged sets, then archives the session. Returns the archived session. */
@@ -45,28 +59,46 @@ export function updateSet(exUid: string, setId: string, patch: Partial<SetEntry>
 
 export type CompleteResult = { ok: true; startedTimer: boolean } | { ok: false; reason: string };
 
-export function completeSet(exUid: string, setId: string, fallback: { weight: number | null; reps: number | null }): CompleteResult {
+export type SetFallback = { weight: number | null; reps: number | null; durationSec?: number | null; distanceM?: number | null };
+
+export function completeSet(exUid: string, setId: string, fallback: SetFallback): CompleteResult {
   const d = store.get();
   const s = d.active;
   if (!s) return { ok: false, reason: "No active workout" };
   const { e, set } = findSet(s, exUid, setId);
   if (!e || !set) return { ok: false, reason: "Set not found" };
   const ex = getExercise(e.exerciseId, d.customExercises);
+  const tracking = trackingOf(ex);
   const weight = set.weight ?? fallback.weight;
-  const reps = set.reps ?? fallback.reps;
-  if (reps === null || reps <= 0) return { ok: false, reason: "Enter reps first" };
-  if ((weight === null || weight < 0) && !ex.bodyweight) return { ok: false, reason: "Enter a weight first" };
+  const patch: Partial<SetEntry> = { weight };
+  if (tracking === "reps") {
+    const reps = set.reps ?? fallback.reps;
+    if (reps === null || reps <= 0) return { ok: false, reason: "Enter reps first" };
+    if ((weight === null || weight < 0) && !ex.bodyweight) return { ok: false, reason: "Enter a weight first" };
+    patch.reps = reps;
+  } else if (tracking === "time") {
+    const sec = set.durationSec ?? fallback.durationSec ?? null;
+    if (sec === null || sec <= 0) return { ok: false, reason: "Enter the time first" };
+    patch.durationSec = sec;
+  } else {
+    const m = set.distanceM ?? fallback.distanceM ?? null;
+    if (m === null || m <= 0) return { ok: false, reason: "Enter the distance first" };
+    patch.distanceM = m;
+  }
   updateActive((draft) => {
     const t = findSet(draft, exUid, setId).set!;
-    t.weight = weight;
-    t.reps = reps;
+    Object.assign(t, patch);
     t.done = true;
     t.completedAt = Date.now();
   }, true);
   let startedTimer = false;
   if (set.kind !== "warmup" && d.settings.autoRest) {
-    startRest(e.restSec, ex.name);
-    startedTimer = true;
+    // Supersets: rest only after the last exercise of the group, using the group's longest rest.
+    const members = e.group ? s.exercises.filter((x) => x.group === e.group) : [e];
+    if (members[members.length - 1].uid === e.uid) {
+      startRest(Math.max(...members.map((x) => x.restSec)), members.length > 1 ? "Superset" : ex.name);
+      startedTimer = true;
+    }
   }
   return { ok: true, startedTimer };
 }
@@ -127,6 +159,7 @@ export function addExerciseToSession(exerciseId: string) {
 export function removeExercise(exUid: string) {
   updateActive((s) => {
     s.exercises = s.exercises.filter((e) => e.uid !== exUid);
+    normalizeGroups(s.exercises);
   }, true);
 }
 
@@ -136,6 +169,34 @@ export function moveExercise(exUid: string, dir: -1 | 1) {
     const j = i + dir;
     if (i < 0 || j < 0 || j >= s.exercises.length) return;
     [s.exercises[i], s.exercises[j]] = [s.exercises[j], s.exercises[i]];
+    normalizeGroups(s.exercises);
+  }, true);
+}
+
+/** Pair an exercise with the one after it (joining that one's superset if it has one). */
+export function supersetWithNext(exUid: string) {
+  updateActive((s) => {
+    const i = s.exercises.findIndex((e) => e.uid === exUid);
+    const next = s.exercises[i + 1];
+    if (i < 0 || !next) return;
+    const g = s.exercises[i].group ?? next.group ?? uid();
+    const old = next.group;
+    for (const e of s.exercises) if (old && e.group === old) e.group = g;
+    s.exercises[i].group = g;
+    next.group = g;
+    normalizeGroups(s.exercises);
+  }, true);
+}
+
+export function leaveSuperset(exUid: string) {
+  updateActive((s) => {
+    const i = s.exercises.findIndex((e) => e.uid === exUid);
+    if (i < 0) return;
+    const g = s.exercises[i].group;
+    delete s.exercises[i].group;
+    // Leaving from the middle would split the group: keep the part before it.
+    if (g) for (let k = i + 1; k < s.exercises.length && s.exercises[k].group === g; k++) delete s.exercises[k].group;
+    normalizeGroups(s.exercises);
   }, true);
 }
 
@@ -204,6 +265,15 @@ export function setSessionExerciseNotes(exUid: string, notes: string) {
 
 export function setPersistentNote(exerciseId: string, note: string) {
   store.update((d) => ({ ...d, exerciseNotes: { ...d.exerciseNotes, [exerciseId]: note } }));
+}
+
+/**
+ * Edit a finished workout. The session keeps its id, so sync treats it as a
+ * newer version of the same record; records and charts are derived and
+ * recompute automatically.
+ */
+export function updateSession(id: string, next: Session) {
+  store.update((d) => ({ ...d, sessions: d.sessions.map((s) => (s.id === id ? { ...next, id } : s)) }), true);
 }
 
 export function deleteSession(id: string) {

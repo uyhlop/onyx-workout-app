@@ -57,7 +57,12 @@ export interface ExerciseDef {
   safety: string[];
   alternatives: string[];
   custom?: boolean;
+  /** What a set records besides load. Default "reps". */
+  tracking?: Tracking;
 }
+
+/** reps: weight × reps · time: hold/duration · distance: carries, sled, rower. */
+export type Tracking = "reps" | "time" | "distance";
 
 export interface ProgramExercise {
   uid: string;
@@ -93,6 +98,10 @@ export interface SetEntry {
   reps: number | null;
   /** Reps in reserve (0 = failure). */
   rir: number | null;
+  /** Timed sets (tracking "time"), seconds. */
+  durationSec?: number | null;
+  /** Distance sets (tracking "distance"), metres. */
+  distanceM?: number | null;
   done: boolean;
   completedAt?: number;
 }
@@ -109,6 +118,8 @@ export interface SessionExercise {
   restSec: number;
   targetSets: number;
   notes: string;
+  /** Exercises sharing a group id form a superset (performed back to back). */
+  group?: string;
 }
 
 export interface Session {
@@ -133,7 +144,7 @@ export interface RestTimer {
   alerted: boolean;
 }
 
-export type CardioType = "running" | "cycling" | "stairmaster" | "walking" | "rowing" | "other";
+export type CardioType = "running" | "cycling" | "stairmaster" | "walking" | "rowing" | "elliptical" | "other";
 export type Intensity = "easy" | "moderate" | "hard";
 
 export interface CardioEntry {
@@ -147,6 +158,11 @@ export interface CardioEntry {
   intensity: Intensity;
   calories: number | null;
   notes: string;
+  /** Treadmill / indoor trainer. */
+  indoor?: boolean;
+  avgHr?: number | null;
+  maxHr?: number | null;
+  elevationM?: number | null;
 }
 
 export interface SaunaEntry {
@@ -215,6 +231,10 @@ export interface Settings {
   notifications: boolean;
   /** Optional daily calories-eaten target. */
   calorieGoal: number | null;
+  /** Distance display unit for cardio; stored values stay in their own units. */
+  distanceUnit: "mi" | "km";
+  /** How effort is shown. Stored as RIR either way (RPE = 10 − RIR). */
+  effort: "rir" | "rpe";
 }
 
 export interface AppData {

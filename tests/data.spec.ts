@@ -35,9 +35,9 @@ test("JSON backup, delete history with confirmation, restore, CSV export", async
   const [csv] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export workout history (CSV)" }).click()]);
   const text = readFileSync(await csv.path(), "utf8");
   const lines = text.trim().split(/\r\n/);
-  expect(lines[0]).toBe("date,start_time,workout,duration_min,exercise,set_number,set_type,weight,unit,reps,rir,est_1rm,exercise_notes");
+  expect(lines[0]).toBe("date,start_time,workout,duration_min,exercise,set_number,set_type,weight,unit,reps,rir,est_1rm,exercise_notes,seconds,distance_m,superset,workout_notes");
   expect(lines.length).toBe(1 + 48); // 8 exercises × 3 sets × 2 weeks
-  expect(lines[1]).toMatch(/^2026-11-23,09:00,Push A,55,Barbell bench press,1,working,135,lb,8,2,171\.0,$/);
+  expect(lines[1]).toMatch(/^2026-11-23,09:00,Push A,55,Barbell bench press,1,working,135,lb,8,2,171\.0,,,,,$/);
 
   // Delete requires confirmation; cancelling keeps data
   await page.getByRole("button", { name: "Delete workout history" }).click();

@@ -211,6 +211,10 @@ async function onSignedIn(id: string, email: string | null) {
 
 function onSignedOut() {
   userId = null;
+  // Imported-cardio cache belongs to the account (see cardioRemote.ts).
+  try {
+    localStorage.removeItem("bo-ppl:cardio-cache");
+  } catch {}
   if (channel && client) void client.removeChannel(channel);
   channel = null;
   setStatus({ ready: true, email: null, state: "signed-out", error: null });

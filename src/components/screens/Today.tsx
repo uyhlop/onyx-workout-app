@@ -1,8 +1,8 @@
 "use client";
 
-import { Bike, Check, ChevronRight, Clock, Flame, HeartPulse, MessageSquareText, Play, Repeat, Thermometer } from "lucide-react";
+import { Bike, Check, ChevronRight, Clock, Flame, Footprints, HeartPulse, MessageSquareText, Play, Plus, Repeat, Thermometer } from "lucide-react";
 import { useMemo, useState } from "react";
-import { startWorkout } from "@/lib/actions";
+import { startEmptyWorkout, startWorkout } from "@/lib/actions";
 import { MuscleMap } from "../MuscleMap";
 import { getExercise, MUSCLE_LABEL } from "@/lib/exercises";
 import { RECOVERY_ITEMS } from "@/lib/program";
@@ -10,7 +10,12 @@ import { recoveryAdvice } from "@/lib/recovery";
 import { store } from "@/lib/store";
 import { useNow } from "@/lib/useNow";
 import { currentStreak, dayMuscles, estimateMinutes, weekSummary, type PRHit } from "@/lib/training";
-import type { AppData, Muscle, ProgramDay, Session } from "@/lib/types";
+import type { AppData, CardioEntry, Muscle, ProgramDay, Session } from "@/lib/types";
+import { fromLocal, isRun, mergeCardio, weeklyTotals } from "@/lib/cardio";
+import { cachedImportedCardio } from "@/lib/cardioRemote";
+import { useSync } from "@/lib/sync";
+import { fmtDistance } from "@/lib/units";
+import { navigate } from "../App";
 import { addDays, cx, dateKey, DAY_NAMES, DAY_SHORT, fmtDate, sameDay, weekdayIndex } from "@/lib/utils";
 import { ActivitySheet, type ActivityKind } from "../ActivityLog";
 import { CaloriesCard } from "../Calories";
@@ -119,9 +124,22 @@ function Dashboard({ data }: { data: AppData }) {
           ) : (
             <RecoveryDay data={data} />
           )}
-          <Button variant="ghost" className="mt-2 w-full" onClick={() => setPickOpen(true)}>
-            <Repeat size={18} /> Choose a different day
-          </Button>
+          <div className="mt-2 grid grid-cols-2 gap-1">
+            <Button variant="ghost" className="px-1" onClick={() => setPickOpen(true)}>
+              <Repeat size={18} /> Other day
+            </Button>
+            <Button
+              variant="ghost"
+              className="px-1"
+              data-testid="start-empty"
+              onClick={() => {
+                startEmptyWorkout();
+                window.scrollTo({ top: 0 });
+              }}
+            >
+              <Plus size={18} /> Empty workout
+            </Button>
+          </div>
           <Button variant="ghost" className="w-full" onClick={() => setTextOpen(true)} data-testid="text-log">
             <MessageSquareText size={18} /> Already trained? Tell it what you did
           </Button>
@@ -144,6 +162,7 @@ function Dashboard({ data }: { data: AppData }) {
             </div>
           </div>
           <WeekStrip data={data} weekStart={week.weekStart} todayIdx={todayIdx} />
+          <CardioWeek data={data} now={now} />
         </Card>
 
         <SectionTitle>Calories</SectionTitle>
@@ -211,6 +230,38 @@ function Dashboard({ data }: { data: AppData }) {
       </Sheet>
       <ActivitySheet data={data} kind={log} onClose={() => setLog(null)} />
     </div>
+  );
+}
+
+/** One line answering "did I do cardio this week?" from logged and (cached) imported sessions. */
+function CardioWeek({ data, now }: { data: AppData; now: number }) {
+  const email = useSync().email;
+  const unit = data.settings.distanceUnit ?? (data.settings.unit === "kg" ? "km" : "mi");
+  const w = useMemo(() => {
+    const local = data.activities.filter((a): a is CardioEntry => a.kind === "cardio").map(fromLocal);
+    const all = mergeCardio(local, cachedImportedCardio(email));
+    return { all: weeklyTotals(all, 1, now)[0], runs: weeklyTotals(all, 1, now, isRun)[0] };
+  }, [data.activities, email, now]);
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        try {
+          sessionStorage.setItem("onyx:progress-view", "cardio");
+        } catch {}
+        navigate("progress");
+      }}
+      className="mt-3 flex min-h-11 w-full items-center gap-2 border-t border-line/60 pt-3 text-left text-[14px] text-ink-2"
+      data-testid="cardio-week"
+    >
+      <Footprints size={16} className="shrink-0 text-muted" aria-hidden="true" />
+      <span className="tnum min-w-0 flex-1">
+        {w.all.sessions === 0
+          ? "No cardio logged this week"
+          : `Cardio: ${w.all.sessions} session${w.all.sessions === 1 ? "" : "s"} · ${Math.round(w.all.durationSec / 60)} min${w.runs.distanceM > 0 ? ` · ${fmtDistance(w.runs.distanceM, unit, 1)} run` : ""}`}
+      </span>
+      <ChevronRight size={16} className="shrink-0 text-muted" aria-hidden="true" />
+    </button>
   );
 }
 
