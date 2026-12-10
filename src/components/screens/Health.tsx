@@ -12,12 +12,17 @@ import {
   loadOverview,
   parsePasted,
   SOURCE_LABEL,
+  stravaConnect,
+  stravaDisconnect,
+  stravaStatus,
+  stravaSync,
   turnOffConnection,
   uploadWorkouts,
   type Connection,
   type HealthOverview,
   type ImportTotals,
   type Source,
+  type StravaStatus,
   type Workout,
 } from "@/lib/health";
 import { scanExportFile } from "@/lib/healthExport";
@@ -155,6 +160,7 @@ function SignedInHealth({ unit }: { unit: DistanceUnit }) {
         {ov && (
           <>
             <Sources ov={ov} now={now} onChange={refresh} />
+            <Strava now={now} onChange={refresh} />
             <Recent workouts={ov.recent} unit={unit} />
             <Button variant="ghost" className="mt-2 w-full" onClick={() => {
                 try {
@@ -177,7 +183,7 @@ function SignedInHealth({ unit }: { unit: DistanceUnit }) {
 
 function Sources({ ov, now, onChange }: { ov: HealthOverview; now: number; onChange: () => void }) {
   const [off, setOff] = useState<Connection | null>(null);
-  const devices = ov.status.connections.filter((c) => c.kind !== "assistant");
+  const devices = ov.status.connections.filter((c) => c.kind !== "assistant" && c.kind !== "strava");
   const iphone = devices.some((c) => c.kind === "apple_health_ios" && !c.revoked);
   return (
     <>
@@ -225,6 +231,125 @@ function Sources({ ov, now, onChange }: { ov: HealthOverview; now: number; onCha
             () => toast("Apple Health sync turned off"),
             () => toast("Couldn't turn it off. Try again."),
           );
+          onChange();
+        }}
+      />
+    </>
+  );
+}
+
+const STRAVA_RETURN: Record<string, string> = {
+  denied: "Strava wasn't connected: access was declined.",
+  scope: "Strava wasn't connected: Onyx needs permission to read your activities.",
+  taken: "That Strava account is already connected to another Onyx account.",
+  expired: "The Strava sign-in expired. Try again.",
+  error: "Couldn't connect Strava. Try again.",
+};
+
+/** Shown only when the Onyx API has Strava keys configured. */
+function Strava({ now, onChange }: { now: number; onChange: () => void }) {
+  const [st, setSt] = useState<StravaStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const [wipe, setWipe] = useState(false);
+
+  const sync = useCallback(async () => {
+    setBusy(true);
+    try {
+      const r = await stravaSync();
+      toast(r.inserted || r.updated ? `Strava: ${r.inserted} new, ${r.updated} updated` : "Strava is up to date");
+      onChange();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't sync Strava");
+    } finally {
+      setBusy(false);
+      setSt(await stravaStatus().catch(() => null));
+    }
+  }, [onChange]);
+
+  useEffect(() => {
+    let live = true;
+    const back = new URLSearchParams(window.location.search).get("strava");
+    if (back) {
+      const u = new URL(window.location.href);
+      u.searchParams.delete("strava");
+      window.history.replaceState(null, "", u.toString());
+    }
+    stravaStatus().then(
+      (s) => {
+        if (!live) return;
+        setSt(s);
+        if (back === "connected" && s.connected) {
+          toast("Strava connected");
+          void sync();
+        } else if (back && STRAVA_RETURN[back]) toast(STRAVA_RETURN[back]);
+      },
+      () => live && setSt(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [sync]);
+
+  if (!st?.enabled) return null;
+  return (
+    <>
+      <SectionTitle>Strava</SectionTitle>
+      <Card className="p-4" data-testid="strava-card">
+        {st.connected ? (
+          <>
+            <p className="text-[15px] font-semibold">Strava connected</p>
+            <p className={cx("text-[13px]", st.needs_reauth ? "text-danger" : "text-muted")}>
+              {st.needs_reauth ? "Strava access ended. Reconnect to keep syncing." : `Last synced ${ago(st.last_sync_at ?? null, now)}. New activities arrive automatically.`}
+            </p>
+            <div className="mt-3 flex gap-2">
+              {st.needs_reauth ? (
+                <Button size="sm" variant="primary" onClick={() => stravaConnect().catch((e) => toast(e.message))}>
+                  Reconnect
+                </Button>
+              ) : (
+                <Button size="sm" onClick={sync} disabled={busy}>
+                  <RefreshCw size={15} className={cx(busy && "animate-spin")} aria-hidden="true" /> Sync
+                </Button>
+              )}
+              <Button size="sm" variant="ghost" onClick={() => setConfirm(true)}>
+                Disconnect
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="text-[14px] leading-relaxed text-muted">Bring in runs, rides and walks recorded with Strava. Onyx only reads activities; it never posts to Strava.</p>
+            <Button className="mt-3" size="sm" variant="primary" data-testid="strava-connect" onClick={() => stravaConnect().catch((e) => toast(e.message))}>
+              Connect Strava
+            </Button>
+          </>
+        )}
+      </Card>
+      <Confirm
+        open={confirm}
+        title="Disconnect Strava?"
+        message={
+          <>
+            Onyx will stop receiving Strava activities and forget its access.
+            <label className="mt-3 flex items-center gap-2 text-[14px] text-ink">
+              <input type="checkbox" checked={wipe} onChange={(e) => setWipe(e.target.checked)} className="size-5" />
+              Also delete workouts imported from Strava
+            </label>
+          </>
+        }
+        confirmLabel="Disconnect"
+        danger
+        onCancel={() => setConfirm(false)}
+        onConfirm={async () => {
+          setConfirm(false);
+          try {
+            const r = await stravaDisconnect(wipe);
+            toast(wipe ? `Strava disconnected · ${r.workouts_deleted} workouts deleted` : "Strava disconnected");
+          } catch {
+            toast("Couldn't disconnect Strava. Try again.");
+          }
+          setSt(await stravaStatus().catch(() => null));
           onChange();
         }}
       />

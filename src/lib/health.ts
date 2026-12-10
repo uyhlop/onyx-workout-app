@@ -9,7 +9,7 @@ import { getClient } from "./sync";
 
 export const API_URL = (process.env.NEXT_PUBLIC_ONYX_API_URL || "https://onyx-api-sigma.vercel.app").replace(/\/+$/, "");
 
-export type Source = "apple_health" | "health_export" | "chatgpt" | "mcp" | "manual" | "onyx_app";
+export type Source = "apple_health" | "health_export" | "chatgpt" | "mcp" | "manual" | "onyx_app" | "strava";
 export const SOURCE_LABEL: Record<Source, string> = {
   apple_health: "Apple Health",
   health_export: "Health export",
@@ -17,6 +17,7 @@ export const SOURCE_LABEL: Record<Source, string> = {
   mcp: "Assistant",
   manual: "Manual",
   onyx_app: "Onyx",
+  strava: "Strava",
 };
 
 export interface WeekSummary {
@@ -46,7 +47,7 @@ export interface CardioSession {
 
 export interface Connection {
   id: string;
-  kind: "apple_health_ios" | "assistant" | "health_export";
+  kind: "apple_health_ios" | "assistant" | "health_export" | "strava";
   label: string;
   last_attempt_at: string | null;
   last_success_at: string | null;
@@ -159,6 +160,31 @@ async function api<T>(path: string, init: RequestInit & { idempotencyKey?: strin
   if (!r.ok) throw new Error((body as { error_description?: string; error?: string }).error_description || (body as { error?: string }).error || `Request failed (${r.status})`);
   return body as T;
 }
+
+// ------------------------------------------------------------------ Strava (server-side; off unless the API has Strava keys)
+
+export interface StravaStatus {
+  enabled: boolean;
+  connected?: boolean;
+  needs_reauth?: boolean;
+  last_sync_at?: string | null;
+}
+export interface StravaSyncResult {
+  fetched: number;
+  inserted: number;
+  updated: number;
+  duplicates: number;
+  more: boolean;
+}
+
+export const stravaStatus = () => api<StravaStatus>("/api/v1/strava");
+export async function stravaConnect(): Promise<void> {
+  const { url } = await api<{ url: string }>("/api/v1/strava/authorize", { method: "POST" });
+  if (!url.startsWith("https://www.strava.com/")) throw new Error("Unexpected Strava address.");
+  window.location.assign(url);
+}
+export const stravaSync = () => api<StravaSyncResult>("/api/v1/strava/sync", { method: "POST" });
+export const stravaDisconnect = (deleteData: boolean) => api<{ workouts_deleted: number }>(`/api/v1/strava?delete_data=${deleteData}`, { method: "DELETE" });
 
 async function hashKey(prefix: string, v: unknown): Promise<string> {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(v)));

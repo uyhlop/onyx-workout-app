@@ -1,9 +1,10 @@
-import { allow, authenticate, SCOPES, supabasePasswordCheck, supabaseUserLookup, type PasswordCheck, type Principal, type SupabaseUserLookup } from "./auth.js";
+import { allow, authenticate, clientIp, SCOPES, supabasePasswordCheck, supabaseUserLookup, type PasswordCheck, type Principal, type SupabaseUserLookup } from "./auth.js";
 import { configFromEnv, type Config } from "./config.js";
 import { PostgrestDb, userFacingDbError, type Db } from "./db.js";
 import { cors, html, json } from "./http.js";
 import { handleMcp, importFor } from "./mcp.js";
 import * as oauth from "./oauth.js";
+import * as strava from "./strava.js";
 
 export interface Deps {
   db: Db;
@@ -11,6 +12,8 @@ export interface Deps {
   lookupUser: SupabaseUserLookup;
   checkPassword: PasswordCheck;
   fetchMetadata?: (url: string) => Promise<unknown>;
+  /** Present only when Strava is configured; every Strava route is off otherwise. */
+  strava?: strava.StravaDeps | null;
 }
 
 export function depsFromEnv(): Deps {
@@ -20,6 +23,10 @@ export function depsFromEnv(): Deps {
     db: new PostgrestDb(cfg.supabaseUrl, process.env.ONYX_SUPABASE_SERVICE_KEY!),
     lookupUser: supabaseUserLookup(cfg),
     checkPassword: supabasePasswordCheck(cfg),
+    strava: (() => {
+      const sc = strava.stravaConfigFromEnv();
+      return sc ? { cfg: sc, fetch: (...a: Parameters<typeof fetch>) => fetch(...a), get defer() { return strava.vercelWaitUntil(); } } : null;
+    })(),
   };
 }
 
@@ -93,6 +100,26 @@ async function rest(d: Deps, req: Request, path: string, p: Principal, h: Record
       const label = String(body!.label ?? "").trim().slice(0, 120) || (kind === "apple_health_ios" ? "iPhone" : "Health export");
       return json({ id: await d.db.rpc<string>("onyx_upsert_connection", { p_user: p.userId, p_kind: kind, p_label: label }) }, 200, h);
     }
+    if (path === "/api/v1/strava" || path.startsWith("/api/v1/strava/")) {
+      if (p.via !== "supabase") return json({ error: "forbidden" }, 403, h);
+      const s = d.strava;
+      if (req.method === "GET" && path === "/api/v1/strava") return json(s ? await strava.status(d.db, p.userId) : { enabled: false }, 200, h);
+      if (!s) return json({ error: "strava_not_configured" }, 404, h);
+      try {
+        if (req.method === "POST" && path === "/api/v1/strava/authorize") return json({ url: strava.authorizeUrl(s, d.cfg, p.userId) }, 200, h);
+        if (req.method === "POST" && path === "/api/v1/strava/sync") {
+          if (!(await allow(d.db, `strava-sync:${p.userId}`, 10, 900))) return json({ error: "rate_limited" }, 429, { "Retry-After": "900", ...h });
+          const r = await strava.syncUser(s, d.db, p.userId);
+          return json(r, r.error ? 404 : 200, h);
+        }
+        if (req.method === "DELETE" && path === "/api/v1/strava") return json(await strava.disconnect(s, d.db, p.userId, q.get("delete_data") === "true"), 200, h);
+      } catch (e) {
+        const r = strava.stravaError(e, h);
+        if (r) return r;
+        throw e;
+      }
+      return json({ error: "not_found" }, 404, h);
+    }
     if (req.method === "GET" && path === "/api/v1/sync-status") {
       const deny = needs(SCOPES.read);
       return deny ?? json(await d.db.rpc("onyx_sync_status", { p_user: p.userId }), 200, h);
@@ -138,6 +165,16 @@ export async function handle(d: Deps, req: Request): Promise<Response> {
     if (path === "/oauth/authorize" && req.method === "POST") return await oauth.authorizePost(o, req);
     if (path === "/oauth/token" && req.method === "POST") return await oauth.token(o, req);
     if (path === "/oauth/revoke" && req.method === "POST") return await oauth.revoke(o, req);
+
+    // ---- Strava (public: browser redirect + Strava's webhook; both verified inside)
+    if (path === "/strava/callback" || path === "/strava/webhook") {
+      if (!d.strava) return json({ error: "not_found" }, 404);
+      if (!(await allow(d.db, `strava-ip:${clientIp(req)}`, 120, 60))) return json({ error: "rate_limited" }, 429, { "Retry-After": "60" });
+      if (path === "/strava/callback" && req.method === "GET") return await strava.callback(d.strava, d.cfg, d.db, req);
+      if (path === "/strava/webhook" && req.method === "GET") return strava.webhookChallenge(d.strava, req);
+      if (path === "/strava/webhook" && req.method === "POST") return await strava.webhookEvent(d.strava, d.db, req);
+      return json({ error: "method_not_allowed" }, 405);
+    }
 
     // ---- MCP
     if (path === "/mcp") {
