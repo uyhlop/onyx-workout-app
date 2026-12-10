@@ -121,3 +121,7 @@ Actions: Preserve / Improve / Consolidate / Remove.
 - Tests: unit, DB and API **37/37 passed**; browser e2e **44/44 passed**.
 - Initial JS (first load, excluding the legacy `noModule` polyfill): **8 files, 697.1 KB raw / 208.4 KB gzip**. All static JS: 1,079,028 B raw / 314,389 B gzip.
 - Time to usable Today screen: median **447 ms** over 5 cold loads at 4× CPU throttling (`scripts/perf.mjs`, local static server).
+
+## After this branch
+
+See `ONYX_TEST_REPORT.md`: 63/63 unit, DB and API tests and 54/54 browser tests pass. Initial JS is unchanged (208.4 KB gzip). Median time to usable is 496.5 ms before and 503 ms after (20 interleaved loads each), which is within noise.

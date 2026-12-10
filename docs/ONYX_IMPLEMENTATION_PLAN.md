@@ -60,13 +60,13 @@ Branch: `claude/onyx-optimization`, based on `claude/onyx-production`. The work 
    - Progress gets a Strength | Cardio switch. Cardio shows the unified analytics, and imported data appears when signed in.
    - Health becomes "Connections & imports", opened from Settings. The `#health` route is kept for deep links.
 5. **Strava** (server-side, dormant until configured).
-   - **Migration 6:** add `strava` to the source and connection-kind checks; create the `provider_tokens` table (service role only, tokens AES-GCM encrypted with `ONYX_TOKEN_KEY`); create `oauth_states`; add `onyx_*` functions.
+   - **Migration 6:** add `strava` to the source and connection-kind checks; create the `strava_accounts` table (service role only, tokens AES-GCM encrypted with `ONYX_TOKEN_KEY`) and `used_nonces` for single-use OAuth state; add `onyx_*` functions. (As built; the draft names were `provider_tokens` and `oauth_states`.)
    - **Endpoints:**
      - `POST /api/v1/strava/authorize`, signed-in user. Returns the Strava URL with a single-use state.
-     - `GET /api/v1/strava/callback`. Exchanges the code, stores encrypted tokens, redirects back to the app.
+     - `GET /strava/callback` (public, outside `/api/v1`, because Strava redirects the browser there). Exchanges the code, stores encrypted tokens, redirects back to the app.
      - `POST /api/v1/strava/sync`. Incremental: from the last activity start minus 1 day, with a 90-day lookback the first time.
      - `DELETE /api/v1/strava`. Revokes at Strava, deletes tokens, and optionally deletes imported activities.
-     - `GET` and `POST /api/v1/strava/webhook`. Validation challenge plus events.
+     - `GET` and `POST /strava/webhook` (public). Validation challenge plus events.
    - **Behaviour:**
      - Refresh the token when it is within 5 minutes of expiry, and store the rotated refresh token.
      - Upsert through the existing `onyx_import_workouts`, using `external_id` = the Strava activity id.
