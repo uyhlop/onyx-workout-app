@@ -1,7 +1,7 @@
 "use client";
 
 import { ChartLine, Trophy } from "lucide-react";
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { useNow } from "@/lib/useNow";
 import { caloriesForDay, hasCalorieData } from "@/lib/nutrition";
 import { getExercise, MUSCLE_LABEL } from "@/lib/exercises";
@@ -22,7 +22,44 @@ function rangeStart(r: Range, data: AppData, now: number): number {
   return addDays(today, -(Number(r) - 1));
 }
 
+const CardioProgress = lazy(() => import("../CardioProgress").then((m) => ({ default: m.CardioProgress })));
+
 export function ProgressScreen({ data }: { data: AppData }) {
+  const [view, setView] = useState<"strength" | "cardio">(() => (typeof window !== "undefined" && sessionStorage.getItem("onyx:progress-view") === "cardio" ? "cardio" : "strength"));
+  const pick = (v: "strength" | "cardio") => {
+    setView(v);
+    try {
+      sessionStorage.setItem("onyx:progress-view", v);
+    } catch {}
+  };
+  return (
+    <div>
+      <ScreenHeader title="Progress" />
+      <div className="px-4">
+        <Segmented
+          label="Progress view"
+          value={view}
+          onChange={pick}
+          options={[
+            { value: "strength", label: "Strength" },
+            { value: "cardio", label: "Cardio" },
+          ]}
+        />
+      </div>
+      {view === "strength" ? (
+        <StrengthProgress data={data} />
+      ) : (
+        <div className="px-4">
+          <Suspense fallback={<p className="py-10 text-center text-muted">Loading…</p>}>
+            <CardioProgress data={data} />
+          </Suspense>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StrengthProgress({ data }: { data: AppData }) {
   const [range, setRange] = useState<Range>("30");
   const now = useNow();
   const unit = data.settings.unit;
@@ -32,7 +69,6 @@ export function ProgressScreen({ data }: { data: AppData }) {
   if (data.sessions.length === 0) {
     return (
       <div>
-        <ScreenHeader title="Progress" />
         <Empty icon={<ChartLine size={26} />} title="No workouts logged yet">
           Charts appear here as you log real sessions. Nothing is estimated or pre-filled.
         </Empty>
@@ -51,8 +87,7 @@ export function ProgressScreen({ data }: { data: AppData }) {
 
   return (
     <div>
-      <ScreenHeader title="Progress" />
-      <div className="px-4">
+      <div className="px-4 pt-3">
         <Segmented
           label="Time range"
           value={range}

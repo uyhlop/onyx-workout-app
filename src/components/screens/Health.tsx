@@ -1,6 +1,6 @@
 "use client";
 
-import { Bot, Check, ClipboardCopy, FileUp, HeartPulse, RefreshCw, Smartphone, TriangleAlert, Unplug } from "lucide-react";
+import { Bot, Check, ChevronLeft, ClipboardCopy, FileUp, HeartPulse, RefreshCw, Smartphone, TriangleAlert, Unplug } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { navigate } from "@/components/App";
 import {
@@ -25,7 +25,7 @@ import { syncConfigured, syncNow, useSync } from "@/lib/sync";
 import type { AppData } from "@/lib/types";
 import { useNow } from "@/lib/useNow";
 import { cx, fmtNum } from "@/lib/utils";
-import { BarChart, LineChart } from "../charts";
+import { fmtDistance, fmtPace, M_PER_MI, type DistanceUnit } from "@/lib/units";
 import { Button, Card, Confirm, Empty, ScreenHeader, SectionTitle, toast } from "../ui";
 
 const TYPE_LABEL: Record<string, string> = {
@@ -59,7 +59,6 @@ function workoutName(w: Workout): string {
   return TYPE_LABEL[w.workout_type] ?? "Workout";
 }
 
-const pace = (s: number | null) => (s == null ? null : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}/mi`);
 const mins = (s: number | null) => (s == null ? null : `${Math.round(s / 60)} min`);
 
 function SourceChip({ source, name }: { source: Source; name?: string | null }) {
@@ -75,23 +74,13 @@ function SourceChip({ source, name }: { source: Source; name?: string | null }) 
   );
 }
 
-function Stat({ label, value, note }: { label: string; value: string; note?: string }) {
-  return (
-    <div className="rounded-2xl bg-field p-3">
-      <p className="text-[12px] font-semibold uppercase tracking-[0.06em] text-muted">{label}</p>
-      <p className="tnum mt-1 text-[22px] font-bold leading-tight">{value}</p>
-      {note && <p className="mt-0.5 text-[12px] leading-snug text-muted">{note}</p>}
-    </div>
-  );
-}
-
 export function HealthScreen({ data }: { data: AppData }) {
-  void data;
   const st = useSync();
   if (!syncConfigured || !st.email) {
     return (
       <div>
-        <ScreenHeader title="Health" />
+        <BackToSettings />
+        <ScreenHeader title="Connections" />
         <Empty icon={<HeartPulse size={26} />} title="Sign in to bring in Apple Health">
           Apple Health workouts, imports and assistant connections live in your Onyx account. Sign in from Settings, then come back here.
         </Empty>
@@ -103,10 +92,10 @@ export function HealthScreen({ data }: { data: AppData }) {
       </div>
     );
   }
-  return <SignedInHealth />;
+  return <SignedInHealth unit={data.settings.distanceUnit ?? (data.settings.unit === "kg" ? "km" : "mi")} />;
 }
 
-function SignedInHealth() {
+function SignedInHealth({ unit }: { unit: DistanceUnit }) {
   const now = useNow(30_000);
   const [ov, setOv] = useState<HealthOverview | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -145,8 +134,10 @@ function SignedInHealth() {
 
   return (
     <div data-testid="health-screen">
+      <BackToSettings />
       <ScreenHeader
-        title="Health"
+        title="Connections"
+        subtitle="Apple Health, imports and assistants"
         right={
           <Button size="sm" onClick={syncNowAll} disabled={busy} aria-label="Sync now">
             <RefreshCw size={17} className={cx(busy && "animate-spin")} aria-hidden="true" />
@@ -164,9 +155,15 @@ function SignedInHealth() {
         {ov && (
           <>
             <Sources ov={ov} now={now} onChange={refresh} />
-            <Weekly ov={ov} />
-            <Cardio ov={ov} />
-            <Recent workouts={ov.recent} />
+            <Recent workouts={ov.recent} unit={unit} />
+            <Button variant="ghost" className="mt-2 w-full" onClick={() => {
+                try {
+                  sessionStorage.setItem("onyx:progress-view", "cardio");
+                } catch {}
+                navigate("progress");
+              }}>
+              See cardio trends in Progress
+            </Button>
             <Import onDone={refresh} />
             <History ov={ov} now={now} />
             <Assistants ov={ov} now={now} onChange={refresh} />
@@ -235,83 +232,17 @@ function Sources({ ov, now, onChange }: { ov: HealthOverview; now: number; onCha
   );
 }
 
-function Weekly({ ov }: { ov: HealthOverview }) {
-  const wk = ov.weeks[ov.weeks.length - 1];
-  if (!wk) return null;
-  const label = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+function BackToSettings() {
   return (
-    <>
-      <SectionTitle>This week</SectionTitle>
-      <div className="grid grid-cols-2 gap-2" data-testid="weekly">
-        <Stat label="Cardio" value={`${fmtNum(wk.cardio_minutes)} min`} note={`${wk.cardio_sessions} session${wk.cardio_sessions === 1 ? "" : "s"}`} />
-        <Stat label="Running" value={`${fmtNum(wk.running_miles, 1)} mi`} />
-        <Stat
-          label="Active energy"
-          value={wk.energy_kcal == null ? "—" : `${fmtNum(wk.energy_kcal)} kcal`}
-          note={wk.sessions_without_energy ? `${wk.sessions_without_energy} workout${wk.sessions_without_energy === 1 ? "" : "s"} without energy data` : undefined}
-        />
-        <Stat label="Workouts" value={String(wk.workouts)} note={wk.strength_sessions ? `${wk.strength_sessions} strength` : undefined} />
-      </div>
-      {ov.weeks.some((w) => w.workouts > 0) && (
-        <div className="mt-3 space-y-3">
-          <Card className="p-4">
-            <p className="mb-2 text-[13px] text-muted">Cardio minutes per week</p>
-            <BarChart title="Cardio minutes per week" unit="min" bars={ov.weeks.map((w) => ({ label: label(w.week_start), value: w.cardio_minutes }))} />
-          </Card>
-          <Card className="p-4">
-            <p className="mb-2 text-[13px] text-muted">Running miles per week</p>
-            <BarChart title="Running miles per week" unit="mi" format={(v) => fmtNum(v, 1)} bars={ov.weeks.map((w) => ({ label: label(w.week_start), value: w.running_miles }))} />
-          </Card>
-        </div>
-      )}
-    </>
+    <div className="px-3 pt-[calc(env(safe-area-inset-top)+8px)]">
+      <Button size="sm" variant="ghost" onClick={() => navigate("settings")}>
+        <ChevronLeft size={18} /> Settings
+      </Button>
+    </div>
   );
 }
 
-function Cardio({ ov }: { ov: HealthOverview }) {
-  const runs = ov.cardio.filter((s) => (s.workout_type === "running" || s.workout_type === "treadmill_running") && s.avg_pace_s_per_mi != null);
-  const hr = ov.cardio.filter((s) => s.avg_hr != null);
-  const vo2 = ov.vo2max;
-  const t = (d: string) => Date.parse(`${d}T12:00:00`);
-  const day = (d: string) => new Date(t(d)).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  if (!runs.length && !hr.length && !vo2.length) return null;
-  const latest = vo2[vo2.length - 1];
-  return (
-    <>
-      <SectionTitle>Cardio fitness</SectionTitle>
-      <div className="space-y-3">
-        {latest && (
-          <Card className="p-4">
-            <p className="text-[13px] text-muted">VO₂ max · {day(latest.date)}</p>
-            <p className="tnum text-[28px] font-bold">
-              {fmtNum(latest.value, 1)} <span className="text-[15px] font-semibold text-muted">mL/kg/min</span>
-            </p>
-            {vo2.length > 1 && <LineChart format={(v) => fmtNum(v, 1)} title="VO₂ max" unit="mL/kg/min" points={vo2.map((v) => ({ x: t(v.date), y: v.value, label: day(v.date) }))} />}
-          </Card>
-        )}
-        {runs.length > 1 && (
-          <Card className="p-4">
-            <p className="mb-2 text-[13px] text-muted">Running pace per mile (lower is faster)</p>
-            <LineChart
-              title="Running pace per mile"
-              unit="/mi"
-              format={(v) => `${Math.floor(v / 60)}:${String(Math.round(v % 60)).padStart(2, "0")}`}
-              points={runs.map((s) => ({ x: t(s.date), y: s.avg_pace_s_per_mi!, label: day(s.date) }))}
-            />
-          </Card>
-        )}
-        {hr.length > 1 && (
-          <Card className="p-4">
-            <p className="mb-2 text-[13px] text-muted">Average heart rate per workout</p>
-            <LineChart title="Average heart rate" unit="bpm" points={hr.map((s) => ({ x: t(s.date), y: s.avg_hr!, label: day(s.date) }))} />
-          </Card>
-        )}
-      </div>
-    </>
-  );
-}
-
-function Recent({ workouts }: { workouts: Workout[] }) {
+function Recent({ workouts, unit }: { workouts: Workout[]; unit: DistanceUnit }) {
   return (
     <>
       <SectionTitle>Recent workouts</SectionTitle>
@@ -322,8 +253,8 @@ function Recent({ workouts }: { workouts: Workout[] }) {
           {workouts.map((w) => {
             const facts = [
               mins(w.active_duration_s),
-              w.distance_mi != null ? `${fmtNum(w.distance_mi, 2)} mi` : null,
-              w.avg_pace_s_per_mi != null && ON_FOOT.has(w.workout_type) ? `${pace(w.avg_pace_s_per_mi)}${w.pace_derived ? " (calc.)" : ""}` : null,
+              w.distance_mi != null ? fmtDistance(w.distance_mi * M_PER_MI, unit) : null,
+              w.avg_pace_s_per_mi != null && ON_FOOT.has(w.workout_type) ? `${fmtPace(w.avg_pace_s_per_mi / (unit === "mi" ? 1 : M_PER_MI / 1000), unit)}${w.pace_derived ? " (calc.)" : ""}` : null,
               w.avg_hr != null ? `${w.avg_hr} bpm avg` : null,
               w.energy_kcal != null ? `${fmtNum(w.energy_kcal)} kcal` : null,
             ].filter(Boolean);

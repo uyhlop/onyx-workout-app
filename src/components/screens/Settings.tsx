@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, Download, FileJson, Info, Share, Upload, Volume2 } from "lucide-react";
+import { Bell, ChevronRight, Download, FileJson, Info, Link2, Share, Upload, Volume2 } from "lucide-react";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { ALL_EQUIPMENT, EQUIPMENT_LABEL, getExercise, HOME_EQUIPMENT } from "@/lib/exercises";
 import { activitiesCsv, workoutsCsv } from "@/lib/export";
@@ -11,6 +11,7 @@ import type { AppData, Equipment, GymProfile, Settings } from "@/lib/types";
 import { dateKey, download, fmtNum, fmtRest } from "@/lib/utils";
 import { syncConfigured } from "@/lib/sync";
 import { AccountCard } from "../Account";
+import { navigate } from "../App";
 import { Button, Card, Chip, Confirm, Field, inputCls, ScreenHeader, SectionTitle, Segmented, Stepper, toast, Toggle } from "../ui";
 
 const noop = () => () => {};
@@ -96,6 +97,22 @@ export function SettingsScreen({ data }: { data: AppData }) {
           <>
             <SectionTitle>Account</SectionTitle>
             <AccountCard />
+            <a
+              href="#health"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate("health");
+              }}
+              className="mt-2 flex min-h-14 items-center gap-3 rounded-3xl border border-line/60 bg-card px-4 text-[16px] font-semibold active:scale-[0.99]"
+              data-testid="open-connections"
+            >
+              <Link2 size={20} className="text-ink-2" aria-hidden="true" />
+              <span className="min-w-0 flex-1">
+                Connections &amp; imports
+                <span className="block text-[13px] font-normal text-muted">Apple Health, Strava, assistants</span>
+              </span>
+              <ChevronRight size={18} className="text-muted" aria-hidden="true" />
+            </a>
           </>
         )}
         <SectionTitle>Appearance</SectionTitle>

@@ -1,13 +1,12 @@
 "use client";
 
-import { ChartLine, CalendarDays, Dumbbell, HeartPulse, History, Settings as SettingsIcon } from "lucide-react";
-import { useEffect, useSyncExternalStore } from "react";
+import { ChartLine, CalendarDays, Dumbbell, History, Settings as SettingsIcon } from "lucide-react";
+import { lazy, Suspense, useEffect, useSyncExternalStore } from "react";
 import { haptic, installAudioUnlock } from "@/lib/feedback";
 import { initSync } from "@/lib/sync";
 import { flush, store, useApp, useSaveError } from "@/lib/store";
 import type { Theme } from "@/lib/types";
 import { cx } from "@/lib/utils";
-import { HealthScreen } from "./screens/Health";
 import { HistoryScreen } from "./screens/History";
 import { ProgramScreen } from "./screens/Program";
 import { ProgressScreen } from "./screens/Progress";
@@ -17,18 +16,22 @@ import { RestTimerBar } from "./RestTimer";
 import { toast, Toasts } from "./ui";
 
 export type Tab = "today" | "program" | "history" | "progress" | "health" | "settings";
+// Connections & imports (formerly the Health tab) is opened from Settings and
+// loaded on demand: most sessions never need its import parser.
+const HealthScreen = lazy(() => import("./screens/Health").then((m) => ({ default: m.HealthScreen })));
+
 const TABS: { id: Tab; label: string; Icon: typeof Dumbbell }[] = [
   { id: "today", label: "Today", Icon: Dumbbell },
   { id: "program", label: "Program", Icon: CalendarDays },
   { id: "history", label: "History", Icon: History },
   { id: "progress", label: "Progress", Icon: ChartLine },
-  { id: "health", label: "Health", Icon: HeartPulse },
   { id: "settings", label: "Settings", Icon: SettingsIcon },
 ];
 
 function readTab(): Tab {
   const h = window.location.hash.replace("#", "") as Tab;
-  return TABS.some((t) => t.id === h) ? h : "today";
+  // "health" is a screen without a tab (opened from Settings, and the target of import links).
+  return h === "health" || TABS.some((t) => t.id === h) ? h : "today";
 }
 
 function subscribeHash(fn: () => void) {
@@ -136,7 +139,11 @@ export function App() {
         {tab === "program" && <ProgramScreen data={data} />}
         {tab === "history" && <HistoryScreen data={data} />}
         {tab === "progress" && <ProgressScreen data={data} />}
-        {tab === "health" && <HealthScreen data={data} />}
+        {tab === "health" && (
+          <Suspense fallback={<p className="py-16 text-center text-muted">Loading…</p>}>
+            <HealthScreen data={data} />
+          </Suspense>
+        )}
         {tab === "settings" && <SettingsScreen data={data} />}
         {saveError && (
           <p role="alert" className="mx-5 mt-4 rounded-2xl bg-danger/15 p-3 text-sm text-danger">
@@ -151,7 +158,7 @@ export function App() {
       >
         <ul className="mx-auto flex max-w-2xl">
           {TABS.map(({ id, label, Icon }) => {
-            const active = tab === id;
+            const active = tab === id || (tab === "health" && id === "settings");
             return (
               <li key={id} className="flex-1">
                 <a
