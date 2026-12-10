@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SYNTHETIC test data in the format of Apple Health's export.xml. Not a real person's records. -->
+<!DOCTYPE HealthData [
+<!ELEMENT HealthData (ExportDate,Me,(Record|Correlation|Workout|ActivitySummary|ClinicalRecord|Audiogram|VisionPrescription)*)>
+]>
+<HealthData locale="en_US">
+ <ExportDate value="2026-12-10 09:00:00 -0500"/>
+ <Me HKCharacteristicTypeIdentifierDateOfBirth="" HKCharacteristicTypeIdentifierBiologicalSex="HKBiologicalSexNotSet"/>
+ <Record type="HKQuantityTypeIdentifierStepCount" sourceName="Synthetic Phone" unit="count" creationDate="2026-12-07 23:59:00 -0500" startDate="2026-12-07 00:00:00 -0500" endDate="2026-12-07 23:59:00 -0500" value="12034"/>
+ <Record type="HKQuantityTypeIdentifierActiveEnergyBurned" sourceName="Synthetic Watch" unit="Cal" creationDate="2026-12-07 23:59:00 -0500" startDate="2026-12-07 00:00:00 -0500" endDate="2026-12-07 23:59:00 -0500" value="845"/>
+ <Record type="HKQuantityTypeIdentifierHeartRate" sourceName="Synthetic Watch" unit="count/min" creationDate="2026-12-07 07:10:00 -0500" startDate="2026-12-07 07:10:00 -0500" endDate="2026-12-07 07:10:00 -0500" value="151">
+  <MetadataEntry key="HKMetadataKeyHeartRateMotionContext" value="2"/>
+ </Record>
+ <Record type="HKQuantityTypeIdentifierRestingHeartRate" sourceName="Synthetic Watch" unit="count/min" creationDate="2026-12-07 22:00:00 -0500" startDate="2026-12-07 00:00:00 -0500" endDate="2026-12-07 22:00:00 -0500" value="52"/>
+ <Record type="HKQuantityTypeIdentifierVO2Max" sourceName="Synthetic Watch" unit="mL/min·kg" creationDate="2026-12-07 08:00:00 -0500" startDate="2026-12-07 07:31:00 -0500" endDate="2026-12-07 07:31:00 -0500" value="47.31"/>
+ <Workout workoutActivityType="HKWorkoutActivityTypeRunning" duration="30" durationUnit="min" sourceName="Synthetic Watch" sourceVersion="11.0" device="&lt;&lt;HKDevice: 0x0&gt;, name:Apple Watch&gt;" creationDate="2026-12-07 07:32:00 -0500" startDate="2026-12-07 07:00:00 -0500" endDate="2026-12-07 07:31:00 -0500">
+  <MetadataEntry key="HKIndoorWorkout" value="0"/>
+  <MetadataEntry key="HKTimeZone" value="America/New_York"/>
+  <MetadataEntry key="HKElevationAscended" value="1463 cm"/>
+  <MetadataEntry key="HKWeatherTemperature" value="41 degF"/>
+  <WorkoutEvent type="HKWorkoutEventTypeSegment" date="2026-12-07 07:00:00 -0500" duration="9.5" durationUnit="min"/>
+  <WorkoutStatistics type="HKQuantityTypeIdentifierActiveEnergyBurned" startDate="2026-12-07 07:00:00 -0500" endDate="2026-12-07 07:31:00 -0500" sum="342" unit="Cal"/>
+  <WorkoutStatistics type="HKQuantityTypeIdentifierBasalEnergyBurned" startDate="2026-12-07 07:00:00 -0500" endDate="2026-12-07 07:31:00 -0500" sum="51" unit="Cal"/>
+  <WorkoutStatistics type="HKQuantityTypeIdentifierDistanceWalkingRunning" startDate="2026-12-07 07:00:00 -0500" endDate="2026-12-07 07:31:00 -0500" sum="3.11" unit="mi"/>
+  <WorkoutStatistics type="HKQuantityTypeIdentifierHeartRate" startDate="2026-12-07 07:00:00 -0500" endDate="2026-12-07 07:31:00 -0500" average="152.4" minimum="98" maximum="171" unit="count/min"/>
+  <WorkoutRoute sourceName="Synthetic Watch" creationDate="2026-12-07 07:32:00 -0500" startDate="2026-12-07 07:00:00 -0500" endDate="2026-12-07 07:31:00 -0500">
+   <FileReference path="/workout-routes/route_2026-12-07_7.31am.gpx"/>
+  </WorkoutRoute>
+ </Workout>
+ <Workout workoutActivityType="HKWorkoutActivityTypeRunning" duration="40" durationUnit="min" sourceName="Synthetic Watch" startDate="2026-12-09 12:00:00 +0000" endDate="2026-12-09 12:40:00 +0000">
+  <MetadataEntry key="HKIndoorWorkout" value="1"/>
+  <WorkoutStatistics type="HKQuantityTypeIdentifierDistanceWalkingRunning" sum="6.437" unit="km"/>
+  <WorkoutStatistics type="HKQuantityTypeIdentifierActiveEnergyBurned" sum="1673.6" unit="kJ"/>
+ </Workout>
+ <Workout workoutActivityType="HKWorkoutActivityTypeStairClimbing" duration="20" durationUnit="min" sourceName="Synthetic Gym App" startDate="2026-12-08 18:30:00 -0500" endDate="2026-12-08 18:50:00 -0500"/>
+ <Workout workoutActivityType="HKWorkoutActivityTypeCycling" duration="45.5" durationUnit="min" totalDistance="12.4" totalDistanceUnit="mi" totalEnergyBurned="410" totalEnergyBurnedUnit="Cal" sourceName="Old Synthetic Phone" startDate="2019-05-04 09:00:00 -0700" endDate="2019-05-04 09:46:00 -0700"/>
+ <Workout workoutActivityType="HKWorkoutActivityTypeHiking" duration="95" durationUnit="min" sourceName="Synthetic Watch" startDate="2026-11-29 10:00:00 -0500" endDate="2026-11-29 11:40:00 -0500">
+  <WorkoutStatistics type="HKQuantityTypeIdentifierDistanceWalkingRunning" sum="4.2" unit="mi"/>
+ </Workout>
+ <Workout workoutActivityType="HKWorkoutActivityTypeTraditionalStrengthTraining" duration="999" durationUnit="min" sourceName="Synthetic Watch" startDate="2026-12-06 17:00:00 -0500" endDate="2026-12-06 17:50:00 -0500"/>
+ <Workout workoutActivityType="HKWorkoutActivityTypeRunning" sourceName="Broken" startDate="not a date" endDate="2026-12-06 17:50:00 -0500"/>
+ <ActivitySummary dateComponents="2026-12-07" activeEnergyBurned="845" activeEnergyBurnedGoal="600" activeEnergyBurnedUnit="Cal" appleExerciseTime="52" appleExerciseTimeGoal="30" appleStandHours="12" appleStandHoursGoal="12"/>
+</HealthData>
