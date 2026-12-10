@@ -3,6 +3,7 @@
 import { ChartLine, CalendarDays, Dumbbell, History, Settings as SettingsIcon } from "lucide-react";
 import { useEffect, useSyncExternalStore } from "react";
 import { haptic, installAudioUnlock } from "@/lib/feedback";
+import { initSync } from "@/lib/sync";
 import { flush, store, useApp, useSaveError } from "@/lib/store";
 import type { Theme } from "@/lib/types";
 import { cx } from "@/lib/utils";
@@ -99,6 +100,7 @@ export function App() {
   useEffect(() => {
     installAudioUnlock();
     registerServiceWorker();
+    initSync();
     // Ask the browser not to evict our data under storage pressure.
     navigator.storage?.persist?.().catch(() => {});
   }, []);

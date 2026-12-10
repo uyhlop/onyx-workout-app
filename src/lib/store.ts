@@ -32,7 +32,9 @@ function installGlobalListeners() {
   // Another tab changed the data: adopt it.
   window.addEventListener("storage", (e) => {
     if (e.key === STORAGE_KEY && e.newValue) {
+      const prev = state;
       state = loadData();
+      if (prev) for (const h of changeHooks) h(prev, state, true);
       emit();
     }
   });
@@ -66,6 +68,9 @@ function schedule(immediate: boolean) {
   saveTimer = setTimeout(flush, 250);
 }
 
+type ChangeHook = (prev: AppData, next: AppData, fromSync: boolean) => void;
+const changeHooks = new Set<ChangeHook>();
+
 export const store = {
   get: ensure,
   subscribe(fn: () => void) {
@@ -73,10 +78,17 @@ export const store = {
     return () => listeners.delete(fn);
   },
   /** Replace the whole document. */
-  set(next: AppData, immediate = false) {
+  set(next: AppData, immediate = false, fromSync = false) {
+    const prev = ensure();
     state = next;
     schedule(immediate);
+    for (const h of changeHooks) h(prev, next, fromSync);
     emit();
+  },
+  /** Called for every change; fromSync marks changes that came from the cloud. */
+  onChange(h: ChangeHook) {
+    changeHooks.add(h);
+    return () => changeHooks.delete(h);
   },
   update(fn: (d: AppData) => AppData, immediate = false) {
     store.set(fn(ensure()), immediate);

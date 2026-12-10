@@ -1,6 +1,6 @@
 "use client";
 
-import { Bike, Check, ChevronRight, Clock, Flame, HeartPulse, Play, Repeat, Thermometer } from "lucide-react";
+import { Bike, Check, ChevronRight, Clock, Flame, HeartPulse, MessageSquareText, Play, Repeat, Thermometer } from "lucide-react";
 import { useMemo, useState } from "react";
 import { startWorkout } from "@/lib/actions";
 import { MuscleMap } from "../MuscleMap";
@@ -14,6 +14,7 @@ import type { AppData, Muscle, ProgramDay, Session } from "@/lib/types";
 import { addDays, cx, dateKey, DAY_NAMES, DAY_SHORT, fmtDate, sameDay, weekdayIndex } from "@/lib/utils";
 import { ActivitySheet, type ActivityKind } from "../ActivityLog";
 import { CaloriesCard } from "../Calories";
+import { TextLogSheet } from "../TextLog";
 import { Button, Card, Chip, ProgressRing, ScreenHeader, SectionTitle, Sheet, Toggle } from "../ui";
 import { SummarySheet, WorkoutView } from "../Workout";
 
@@ -32,6 +33,7 @@ function Dashboard({ data }: { data: AppData }) {
   const todayIdx = weekdayIndex(new Date(now));
   const [chosen, setChosen] = useState<number | null>(null);
   const [pickOpen, setPickOpen] = useState(false);
+  const [textOpen, setTextOpen] = useState(false);
   const [reduced, setReduced] = useState<boolean | null>(null);
   const [log, setLog] = useState<ActivityKind | null>(null);
   const day = data.program.days[chosen ?? todayIdx];
@@ -120,7 +122,11 @@ function Dashboard({ data }: { data: AppData }) {
           <Button variant="ghost" className="mt-2 w-full" onClick={() => setPickOpen(true)}>
             <Repeat size={18} /> Choose a different day
           </Button>
+          <Button variant="ghost" className="w-full" onClick={() => setTextOpen(true)} data-testid="text-log">
+            <MessageSquareText size={18} /> Already trained? Tell it what you did
+          </Button>
         </Card>
+        <TextLogSheet data={data} open={textOpen} onClose={() => setTextOpen(false)} />
 
         <SectionTitle>This week</SectionTitle>
         <Card className="p-4">

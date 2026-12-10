@@ -9,6 +9,8 @@ import { defaultData, migrate, DataError, storageBytes } from "@/lib/storage";
 import { store, updateProgram, updateSettings } from "@/lib/store";
 import type { AppData, Equipment, GymProfile, Settings } from "@/lib/types";
 import { dateKey, download, fmtNum, fmtRest } from "@/lib/utils";
+import { syncConfigured } from "@/lib/sync";
+import { AccountCard } from "../Account";
 import { Button, Card, Chip, Confirm, Field, inputCls, ScreenHeader, SectionTitle, Segmented, Stepper, toast, Toggle } from "../ui";
 
 const noop = () => () => {};
@@ -90,6 +92,12 @@ export function SettingsScreen({ data }: { data: AppData }) {
     <div>
       <ScreenHeader title="Settings" />
       <div className="px-4">
+        {syncConfigured && (
+          <>
+            <SectionTitle>Account</SectionTitle>
+            <AccountCard />
+          </>
+        )}
         <SectionTitle>Appearance</SectionTitle>
         <Card className="p-4">
           <Segmented
