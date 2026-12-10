@@ -3,75 +3,75 @@ import type { Muscle } from "@/lib/types";
 import { cx } from "@/lib/utils";
 
 /**
- * Simplified front/back body figures drawn as muscle segments.
- * Primary muscles are filled solid, secondary muscles at half strength.
- * Shapes are drawn for the figure's right half (viewer's left) and mirrored.
+ * Stick-figure front/back views. Each limb or torso stroke is a muscle group:
+ * primary muscles are drawn solid, secondary at half strength, the rest faint.
+ * Shapes are drawn for the figure's right side (viewer's left) and mirrored.
  */
 
-type Shape = { d: string; m?: Muscle; mirror?: boolean };
+/** w = stroke width for a line; no w = filled shape. */
+type Shape = { d: string; m?: Muscle; mirror?: boolean; w?: number };
 
-const ell = (cx: number, cy: number, rx: number, ry: number) =>
-  `M${cx - rx} ${cy}a${rx} ${ry} 0 1 0 ${rx * 2} 0a${rx} ${ry} 0 1 0 ${-rx * 2} 0Z`;
+const dot = (cx: number, cy: number, r: number) => `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${r * 2} 0a${r} ${r} 0 1 0 ${-r * 2} 0Z`;
+const line = (x1: number, y1: number, x2: number, y2: number) => `M${x1} ${y1}L${x2} ${y2}`;
 
-const COMMON: Shape[] = [
-  { d: ell(60, 19, 11, 13) }, // head
-  { d: "M55 31h10v8H55Z" }, // neck
-  { d: ell(31, 99, 4.8, 13), m: "forearms", mirror: true },
-  { d: ell(29.5, 117, 4, 4.5), mirror: true }, // hand
-  { d: ell(46, 174, 5, 4.5), mirror: true }, // knee
-  { d: ell(45, 224, 6.5, 4), mirror: true }, // foot
+const LIMBS = (arm: Muscle, thigh: Muscle): Shape[] => [
+  { d: line(39, 52, 34, 78), m: arm, mirror: true, w: 7 },
+  { d: line(33, 85, 30, 110), m: "forearms", mirror: true, w: 6 },
+  { d: dot(29.5, 117, 3.5), mirror: true },
+  { d: line(53, 122, 48, 164), m: thigh, mirror: true, w: 9 },
+  { d: line(47, 173, 45, 210), m: "calves", mirror: true, w: 7 },
+  { d: line(44.5, 219, 38, 220), mirror: true, w: 4 },
 ];
 
+const HEAD: Shape[] = [{ d: dot(60, 18, 11) }];
+
 const FRONT: Shape[] = [
-  ...COMMON,
-  { d: "M55 38L45 44H55Z", m: "traps", mirror: true },
-  { d: ell(33.5, 51, 4.5, 8.5), m: "side-delts", mirror: true },
-  { d: ell(40.5, 50.5, 5.5, 8), m: "front-delts", mirror: true },
-  { d: "M59 45C50 44 45 48 44 56C45 64 50 67 59 66Z", m: "chest", mirror: true },
-  { d: ell(34, 73, 5.5, 11), m: "biceps", mirror: true },
-  { d: "M53 69h14a2 2 0 0 1 2 2v36a3 3 0 0 1-3 3H54a3 3 0 0 1-3-3V71a2 2 0 0 1 2-2Z", m: "abs" },
-  { d: "M50 70L45 72L45 100L50 108Z", m: "obliques", mirror: true },
-  { d: "M46 112H59V124H52Z", m: "hip-flexors", mirror: true },
-  { d: "M74 112H61V124H68Z", m: "hip-flexors" },
-  { d: ell(47, 147, 8.5, 22.5), m: "quads", mirror: true },
-  { d: "M58.5 127L55.5 129L56 158L58.5 154Z", m: "adductors", mirror: true },
-  { d: ell(45, 198, 5, 18), m: "calves", mirror: true },
+  ...HEAD,
+  { d: line(56, 36, 47, 41), m: "traps", mirror: true, w: 4 },
+  { d: dot(43, 45, 5), m: "front-delts", mirror: true },
+  { d: dot(36.5, 47, 3.2), m: "side-delts", mirror: true },
+  { d: line(48, 52, 56.5, 53), m: "chest", mirror: true, w: 8 },
+  { d: line(60, 64, 60, 100), m: "abs", w: 8 },
+  { d: line(52, 68, 53, 96), m: "obliques", mirror: true, w: 4 },
+  { d: line(56, 107, 51, 114), m: "hip-flexors", mirror: true, w: 4 },
+  { d: line(58, 125, 55, 150), m: "adductors", mirror: true, w: 3.5 },
+  ...LIMBS("biceps", "quads"),
 ];
 
 const BACK: Shape[] = [
-  ...COMMON,
-  { d: "M60 33L45 45L60 66L75 45Z", m: "traps" },
-  { d: ell(33.5, 51, 4.5, 8.5), m: "side-delts", mirror: true },
-  { d: ell(40.5, 50.5, 5.5, 8), m: "rear-delts", mirror: true },
-  { d: "M58.5 66L47 56L46 60L49 74L58.5 80Z", m: "upper-back", mirror: true },
-  { d: "M45.5 62L44 68L48 92L58.5 96V83L48 76Z", m: "lats", mirror: true },
-  { d: ell(34, 73, 5.5, 11), m: "triceps", mirror: true },
-  { d: "M51 98H69V110H51Z", m: "lower-back" },
-  { d: ell(51.5, 122, 8.5, 9.5), m: "glutes", mirror: true },
-  { d: ell(47, 153, 8.5, 19.5), m: "hamstrings", mirror: true },
-  { d: ell(46, 196, 6.5, 15), m: "calves", mirror: true },
+  ...HEAD,
+  { d: line(60, 33, 60, 54), m: "traps", w: 5 },
+  { d: line(56, 37, 47, 42), m: "traps", mirror: true, w: 4 },
+  { d: dot(43, 45, 5), m: "rear-delts", mirror: true },
+  { d: dot(36.5, 47, 3.2), m: "side-delts", mirror: true },
+  { d: line(48, 58, 56, 60), m: "upper-back", mirror: true, w: 6 },
+  { d: line(48, 67, 56, 92), m: "lats", mirror: true, w: 6 },
+  { d: line(60, 61, 60, 92), w: 3 },
+  { d: line(60, 98, 60, 108), m: "lower-back", w: 8 },
+  { d: dot(52.5, 116, 6.5), m: "glutes", mirror: true },
+  ...LIMBS("triceps", "hamstrings"),
 ];
 
 function Figure({ shapes, level, className, label }: { shapes: Shape[]; level: (m?: Muscle) => 0 | 1 | 2; className?: string; label?: string }) {
-  const fill = (m?: Muscle) => {
+  const color = (m?: Muscle) => {
     const l = level(m);
-    return l === 2 ? "var(--ink)" : l === 1 ? "color-mix(in srgb, var(--ink) 45%, var(--line))" : "var(--line)";
+    return l === 2 ? "var(--ink)" : l === 1 ? "color-mix(in srgb, var(--ink) 50%, var(--line))" : "color-mix(in srgb, var(--ink) 14%, var(--line))";
   };
   const one = (s: Shape, key: string, mirrored: boolean) => (
     <path
       key={key}
       d={s.d}
-      fill={fill(s.m)}
-      stroke="var(--card)"
-      strokeWidth={1.2}
-      strokeLinejoin="round"
+      fill={s.w ? "none" : color(s.m)}
+      stroke={s.w ? color(s.m) : "none"}
+      strokeWidth={s.w}
+      strokeLinecap="round"
       transform={mirrored ? "translate(120 0) scale(-1 1)" : undefined}
       data-muscle={s.m}
       data-level={s.m ? level(s.m) : undefined}
     />
   );
   return (
-    <svg viewBox="20 0 80 232" className={className} aria-hidden="true" data-view={label}>
+    <svg viewBox="22 2 76 226" className={className} aria-hidden="true" data-view={label}>
       {shapes.flatMap((s, i) => [one(s, `${i}`, false), ...(s.mirror ? [one(s, `${i}m`, true)] : [])])}
     </svg>
   );
@@ -125,7 +125,7 @@ export function MuscleMap({
           </span>
           {s.size > 0 && (
             <span className="flex items-center gap-1.5">
-              <span className="size-3 rounded-full" style={{ background: "color-mix(in srgb, var(--ink) 45%, var(--line))" }} /> Secondary
+              <span className="size-3 rounded-full" style={{ background: "color-mix(in srgb, var(--ink) 50%, var(--line))" }} /> Secondary
             </span>
           )}
         </figcaption>
