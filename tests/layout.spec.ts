@@ -60,3 +60,45 @@ test("light and dark themes apply Bone & Onyx colors", async ({ page, errors }) 
   await page.getByRole("radio", { name: "Dark" }).click();
   expect(await bg()).toBe("rgb(17, 17, 16)");
 });
+
+// New views from the optimization pass: same checks as the tabs.
+for (const width of [320, 390, 1440]) {
+  test(`new views layout ${width}px`, async ({ page, errors }) => {
+    void errors;
+    await page.setViewportSize({ width, height: width >= 768 ? 1000 : 740 });
+    await page.addInitScript(seed, { theme: "dark", weeks: 6 });
+    await openApp(page);
+    const check = async (name: string) => {
+      await noHorizontalOverflow(page);
+      await noClippedText(page);
+      await touchTargets(page);
+      await page.screenshot({ path: `test-results/screens/${width}-${name}.png` });
+    };
+    // Progress → Cardio
+    await tab(page, "Progress");
+    await page.getByRole("radio", { name: "Cardio" }).click();
+    await expect(page.getByTestId("cardio-progress")).toBeVisible();
+    await check("progress-cardio");
+    // History → edit a finished workout
+    await tab(page, "History");
+    await page.getByTestId("history-item").first().click();
+    await page.getByTestId("edit-session").click();
+    await expect(page.getByTestId("session-editor")).toBeVisible();
+    await check("session-editor");
+    await page.keyboard.press("Escape");
+    // Edit a cardio entry (HR, treadmill, climb fields)
+    await page.goto("/#history");
+    await page.getByRole("radio", { name: /Activity/ }).click();
+    await page.getByRole("button", { name: "Edit Running" }).click();
+    await expect(page.getByLabel("Average heart rate")).toBeVisible();
+    await check("activity-editor");
+    await page.keyboard.press("Escape");
+    // Superset in the logger
+    await page.goto("/#today");
+    await page.getByTestId("start-workout").click();
+    await page.getByTestId("exercise-card").first().getByRole("button", { name: /options$/ }).first().click();
+    await page.getByRole("button", { name: "Superset with next exercise" }).click();
+    await expect(page.locator("[data-superset]").first()).toBeVisible();
+    await check("superset");
+  });
+}

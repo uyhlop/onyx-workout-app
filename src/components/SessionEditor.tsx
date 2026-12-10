@@ -93,9 +93,9 @@ export function SessionEditor({ data, session, onDone }: { data: AppData; sessio
 
   return (
     <div className="space-y-4 pb-4" data-testid="session-editor">
-      <div className="grid grid-cols-[1fr_7rem] gap-3">
+      <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-3">
         <Field label="Started">
-          <input type="datetime-local" className={inputCls} value={start} onChange={(e) => setStart(e.target.value)} aria-label="Start time" />
+          <input type="datetime-local" className={`${inputCls} min-w-0`} value={start} onChange={(e) => setStart(e.target.value)} aria-label="Start time" />
         </Field>
         <Field label="Minutes">
           <input className={inputCls} inputMode="numeric" value={minutes} onChange={(e) => setMinutes(e.target.value)} aria-label="Duration in minutes" />
