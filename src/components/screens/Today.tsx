@@ -3,6 +3,7 @@
 import { Bike, Check, ChevronRight, Clock, Flame, HeartPulse, Play, Repeat, Thermometer } from "lucide-react";
 import { useMemo, useState } from "react";
 import { startWorkout } from "@/lib/actions";
+import { MuscleMap } from "../MuscleMap";
 import { getExercise, MUSCLE_LABEL } from "@/lib/exercises";
 import { RECOVERY_ITEMS } from "@/lib/program";
 import { recoveryAdvice } from "@/lib/recovery";
@@ -81,6 +82,7 @@ function Dashboard({ data }: { data: AppData }) {
                 </span>
                 <span>{day.exercises.length} exercises</span>
               </div>
+              <MuscleMap primary={muscles} size="md" className="mt-4" />
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {muscles.map((m) => (
                   <Chip key={m}>{MUSCLE_LABEL[m]}</Chip>

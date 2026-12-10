@@ -32,6 +32,7 @@ import {
 } from "@/lib/training";
 import type { AppData, Session, SessionExercise, SetEntry, SetKind } from "@/lib/types";
 import { cx, fmtCompact, fmtDuration, fmtElapsed, fmtNum, fmtRest, fmtWeight, repRange } from "@/lib/utils";
+import { MuscleMap } from "./MuscleMap";
 import { ExerciseInfoSheet, LibraryBrowser } from "./Library";
 import { Button, Confirm, Field, IconButton, inputCls, Segmented, Sheet, Stepper, toast } from "./ui";
 
@@ -270,7 +271,9 @@ function ExerciseCard({ data, session, e, index, count }: { data: AppData; sessi
   return (
     <section className="rounded-3xl border border-line/60 bg-card p-3 sm:p-4" aria-label={ex.name} data-testid="exercise-card">
       <div className="mb-2 flex items-start gap-1">
-        <button type="button" onClick={() => setInfo(true)} className="min-h-11 min-w-0 flex-1 px-1 text-left">
+        <button type="button" onClick={() => setInfo(true)} className="flex min-h-11 min-w-0 flex-1 items-start gap-2 px-1 text-left">
+          <MuscleMap primary={ex.primary} secondary={ex.secondary} size="sm" className="mt-0.5" />
+          <span className="min-w-0 flex-1">
           <h3 className="flex items-center gap-1.5 text-[18px] font-bold leading-snug">
             <span className={cx(allDone && "text-ink-2")}>{ex.name}</span>
             {allDone && <Check size={18} className="shrink-0 text-ok" aria-label="Exercise complete" />}
@@ -279,6 +282,7 @@ function ExerciseCard({ data, session, e, index, count }: { data: AppData; sessi
             {e.targetSets} × {repRange(e.repMin, e.repMax, e.repNote)} · rest {fmtRest(e.restSec)} · {doneCount}/{e.sets.filter((s) => s.kind !== "warmup").length} done
             {e.substitutedFrom && ` · swapped for ${getExercise(e.substitutedFrom, data.customExercises).name}`}
           </p>
+          </span>
         </button>
         <IconButton label={`${ex.name} options`} onClick={() => setMenu(true)}>
           <Ellipsis size={22} />

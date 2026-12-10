@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, ChevronRight, Plus, Search } from "lucide-react";
+import { MuscleMap } from "./MuscleMap";
 import { useMemo, useState } from "react";
 import { allExercises, EQUIPMENT_LABEL, getExercise, isAvailable, MUSCLE_LABEL } from "@/lib/exercises";
 import { restFor } from "@/lib/program";
@@ -92,6 +93,7 @@ export function LibraryBrowser({
       <ul className="divide-y divide-line/60" aria-label="Exercises">
         {list.map((e) => (
           <li key={e.id} className="flex items-center gap-2">
+            <MuscleMap primary={e.primary} secondary={e.secondary} size="sm" />
             <button type="button" onClick={() => setInfo(e.id)} className="flex min-h-16 min-w-0 flex-1 flex-col justify-center py-2 text-left">
               <span className="flex items-center gap-2 text-[16px] font-semibold">
                 <span className="truncate">{e.name}</span>
@@ -268,6 +270,7 @@ function ExerciseInfo({ data, id, onOpen }: { data: AppData; id: string; onOpen:
   const restRange = ex.loadClass === "heavy" ? "2–3 min" : ex.loadClass === "moderate" ? "90 s–2 min" : "60–90 s";
   return (
     <div className="pb-4">
+      <MuscleMap primary={ex.primary} secondary={ex.secondary} className="mb-4 rounded-3xl bg-field py-4" />
       <div className="flex flex-wrap gap-1.5">
         {ex.primary.map((m) => (
           <Chip key={m} active>

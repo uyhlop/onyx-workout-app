@@ -126,3 +126,20 @@ test("empty analytics show an honest empty state", async ({ page, errors }) => {
   await expect(page.getByText("No workouts logged yet")).toBeVisible();
   await expect(page.getByText(/Nothing is estimated or pre-filled/)).toBeVisible();
 });
+
+test("body figures highlight the muscles each lift works", async ({ page, errors }) => {
+  void errors;
+  await openApp(page);
+  // Today card: whole-day figure for Push A
+  const day = page.getByTestId("muscle-map").first();
+  await expect(day).toHaveAttribute("aria-label", /Muscles worked: .*Chest/);
+  await page.getByTestId("start-workout").click();
+  const card = page.getByTestId("exercise-card").first();
+  await expect(card.getByTestId("muscle-map")).toHaveAttribute("aria-label", /Muscles worked: Chest\. Also works: Front delts, Triceps/);
+  await card.locator("button").first().click();
+  const map = page.getByRole("dialog", { name: "Barbell bench press" }).getByTestId("muscle-map");
+  await expect(map.locator('[data-view=front] [data-muscle=chest][data-level="2"]')).toHaveCount(2);
+  await expect(map.locator('[data-view=front] [data-muscle=front-delts][data-level="1"]')).toHaveCount(2);
+  await expect(map.locator('[data-view=back] [data-muscle=triceps][data-level="1"]')).toHaveCount(2);
+  await expect(map.locator('[data-view=back] [data-muscle=lats][data-level="2"]')).toHaveCount(0);
+});
