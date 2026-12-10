@@ -265,8 +265,13 @@ export async function authorizePost(d: OAuthDeps, req: Request): Promise<Respons
   const ct = req.headers.get("content-type") || "";
   if (!ct.startsWith("application/x-www-form-urlencoded")) return html("Onyx", "<main><h1>Bad request</h1></main>", { status: 400 });
   // Same-origin form posts only (defence in depth on top of the signed state).
+  // Some browsers still send `Origin: null` (privacy settings, in-app browsers); accept it only when
+  // Fetch Metadata doesn't mark the post as cross-site.
   const origin = req.headers.get("origin");
-  if (origin && origin !== d.cfg.base) return html("Onyx", "<main><h1>Bad request</h1></main>", { status: 403 });
+  const site = req.headers.get("sec-fetch-site");
+  const sameOrigin = !origin || origin === d.cfg.base || (origin === "null" && (!site || site === "same-origin"));
+  if (!sameOrigin)
+    return html("Onyx", "<main><p class='brand'>ONYX</p><h1>Can't continue</h1><p>This sign-in form was sent from another site. Go back to the app and start connecting again.</p></main>", { status: 403 });
   const f = new URLSearchParams(await req.text());
   const a = verify<AuthzRequest>(d.cfg.formKey, f.get("req") || "");
   if (!a || a.exp < Date.now()) return html("Onyx", "<main><p class='brand'>ONYX</p><h1>This page expired</h1><p>Go back to the app and start connecting again.</p></main>", { status: 400 });
