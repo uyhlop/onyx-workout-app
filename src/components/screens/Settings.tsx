@@ -139,6 +139,19 @@ export function SettingsScreen({ data }: { data: AppData }) {
               }}
             />
           </Field>
+          <Field label="Daily calorie goal (kcal eaten) — optional">
+            <input
+              className={inputCls}
+              inputMode="numeric"
+              defaultValue={s.calorieGoal ?? ""}
+              placeholder="Not set"
+              aria-label="Daily calorie goal"
+              onBlur={(e) => {
+                const n = Number(e.target.value);
+                updateSettings({ calorieGoal: e.target.value.trim() && Number.isFinite(n) && n > 0 ? Math.round(n) : null });
+              }}
+            />
+          </Field>
           <Toggle checked={s.reducedVolume} onChange={(v) => updateSettings({ reducedVolume: v })} label="Reduced volume by default" description="About one-third fewer working sets per exercise." />
         </Card>
 
@@ -240,7 +253,7 @@ export function SettingsScreen({ data }: { data: AppData }) {
             <Download size={18} /> Export workout history (CSV)
           </Button>
           <Button className="w-full" onClick={() => download(`onyx-activity-${dateKey()}.csv`, activitiesCsv(data), "text/csv")}>
-            <Download size={18} /> Export cardio &amp; recovery (CSV)
+            <Download size={18} /> Export cardio, recovery &amp; calories (CSV)
           </Button>
           <Button variant="danger" className="w-full" onClick={() => setClearHistory(true)}>
             Delete workout history

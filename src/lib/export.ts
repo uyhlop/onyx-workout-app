@@ -41,6 +41,8 @@ export function activitiesCsv(data: AppData): string {
   for (const a of [...data.activities].sort((x, y) => x.at - y.at)) {
     const base = [dateKey(a.at), new Date(a.at).toTimeString().slice(0, 5), a.kind];
     if (a.kind === "cardio") rows.push([...base, a.type, a.minutes, a.distance ?? "", a.distanceUnit, a.intensity, a.calories ?? "", "", "", "", a.notes].map(esc).join(","));
+    else if (a.kind === "food") rows.push([...base, a.meal, "", "", "", "", a.calories, "", "", "", [a.protein ? `${a.protein} g protein` : "", a.notes].filter(Boolean).join("; ")].map(esc).join(","));
+    else if (a.kind === "burn") rows.push([...base, a.source, "", "", "", "", a.calories, "", "", "", a.notes].map(esc).join(","));
     else if (a.kind === "sauna") rows.push([...base, "sauna", a.minutes, "", "", "", "", "", "", "", a.notes].map(esc).join(","));
     else rows.push([...base, "check-in", "", "", "", "", "", a.sleepHours ?? "", a.soreness ?? "", a.recovery ?? "", a.notes].map(esc).join(","));
   }

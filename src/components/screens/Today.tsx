@@ -12,6 +12,7 @@ import { currentStreak, dayMuscles, estimateMinutes, weekSummary, type PRHit } f
 import type { AppData, Muscle, ProgramDay, Session } from "@/lib/types";
 import { addDays, cx, dateKey, DAY_NAMES, DAY_SHORT, fmtDate, sameDay, weekdayIndex } from "@/lib/utils";
 import { ActivitySheet, type ActivityKind } from "../ActivityLog";
+import { CaloriesCard } from "../Calories";
 import { Button, Card, Chip, ProgressRing, ScreenHeader, SectionTitle, Sheet, Toggle } from "../ui";
 import { SummarySheet, WorkoutView } from "../Workout";
 
@@ -136,6 +137,9 @@ function Dashboard({ data }: { data: AppData }) {
           </div>
           <WeekStrip data={data} weekStart={week.weekStart} todayIdx={todayIdx} />
         </Card>
+
+        <SectionTitle>Calories</SectionTitle>
+        <CaloriesCard data={data} now={now} />
 
         <SectionTitle>Recovery &amp; cardio</SectionTitle>
         {advice && (

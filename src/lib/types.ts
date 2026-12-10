@@ -169,7 +169,30 @@ export interface CheckIn {
   notes: string;
 }
 
-export type Activity = CardioEntry | SaunaEntry | CheckIn;
+export type MealType = "breakfast" | "lunch" | "dinner" | "snack" | "other";
+
+/** Calories eaten. */
+export interface FoodEntry {
+  id: string;
+  kind: "food";
+  at: number;
+  calories: number;
+  meal: MealType;
+  protein: number | null;
+  notes: string;
+}
+
+/** Calories burned, entered by hand (e.g. Active Calories from an Apple Watch). */
+export interface BurnEntry {
+  id: string;
+  kind: "burn";
+  at: number;
+  calories: number;
+  source: string;
+  notes: string;
+}
+
+export type Activity = CardioEntry | SaunaEntry | CheckIn | FoodEntry | BurnEntry;
 
 export type Theme = "dark" | "light" | "system";
 export type GymProfile = "commercial" | "home" | "custom";
@@ -190,6 +213,8 @@ export interface Settings {
   gymProfile: GymProfile;
   equipment: Equipment[];
   notifications: boolean;
+  /** Optional daily calories-eaten target. */
+  calorieGoal: number | null;
 }
 
 export interface AppData {

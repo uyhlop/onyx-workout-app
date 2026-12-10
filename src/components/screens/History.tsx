@@ -1,6 +1,6 @@
 "use client";
 
-import { Bike, HeartPulse, History as HistoryIcon, Plus, Thermometer, Trash2, Trophy } from "lucide-react";
+import { Bike, Flame, HeartPulse, Utensils, History as HistoryIcon, Plus, Thermometer, Trash2, Trophy } from "lucide-react";
 import { useMemo, useState } from "react";
 import { deleteSession } from "@/lib/actions";
 import { getExercise } from "@/lib/exercises";
@@ -9,6 +9,7 @@ import { e1rm, isCounted, sessionDuration, sessionPRs, sessionVolume, sessionWor
 import type { Activity, AppData, Session } from "@/lib/types";
 import { cx, fmtCompact, fmtDate, fmtDuration, fmtNum, fmtWeight } from "@/lib/utils";
 import { ActivitySheet, type ActivityKind } from "../ActivityLog";
+import { MEAL_LABEL } from "../Calories";
 import { Button, Card, Confirm, Empty, ScreenHeader, Segmented, Sheet, toast } from "../ui";
 
 export function HistoryScreen({ data }: { data: AppData }) {
@@ -185,6 +186,8 @@ function activityText(a: Activity, unit: string): { title: string; detail: strin
     return { title: t, detail: parts.join(" · "), Icon: Bike };
   }
   if (a.kind === "sauna") return { title: "Sauna", detail: `${a.minutes} min`, Icon: Thermometer };
+  if (a.kind === "food") return { title: `Eaten · ${MEAL_LABEL[a.meal]}`, detail: `${a.calories} kcal${a.protein ? ` · ${a.protein} g protein` : ""}`, Icon: Utensils };
+  if (a.kind === "burn") return { title: `Burned · ${a.source}`, detail: `${a.calories} kcal`, Icon: Flame };
   void unit;
   const parts = [a.sleepHours !== null ? `${a.sleepHours} h sleep` : "", a.soreness !== null ? `soreness ${a.soreness}/5` : "", a.recovery !== null ? `recovery ${a.recovery}/5` : ""].filter(Boolean);
   return { title: "Recovery check-in", detail: parts.join(" · "), Icon: HeartPulse };
@@ -196,7 +199,7 @@ function ActivityList({ data }: { data: AppData }) {
   if (!list.length)
     return (
       <Empty icon={<Bike size={26} />} title="No activity logged">
-        Log runs, rides, StairMaster, sauna sessions and recovery check-ins with the Log button.
+        Log runs, rides, StairMaster, sauna sessions, recovery check-ins and calories.
       </Empty>
     );
   return (

@@ -23,6 +23,7 @@ export function defaultSettings(): Settings {
     gymProfile: "commercial",
     equipment: [...ALL_EQUIPMENT],
     notifications: false,
+    calorieGoal: null,
   };
 }
 

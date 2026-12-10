@@ -3,6 +3,7 @@
 import { ChartLine, Trophy } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useNow } from "@/lib/useNow";
+import { caloriesForDay, hasCalorieData } from "@/lib/nutrition";
 import { getExercise, MUSCLE_LABEL } from "@/lib/exercises";
 import { computeRecords, e1rm, isCounted, sessionDuration, sessionVolume, sessionWorkingSets } from "@/lib/training";
 import type { AppData, Muscle, Session } from "@/lib/types";
@@ -35,6 +36,11 @@ export function ProgressScreen({ data }: { data: AppData }) {
         <Empty icon={<ChartLine size={26} />} title="No workouts logged yet">
           Charts appear here as you log real sessions. Nothing is estimated or pre-filled.
         </Empty>
+        {hasCalorieData(data) && (
+          <div className="px-4">
+            <CalorieChart data={data} days={30} now={now} />
+          </div>
+        )}
       </div>
     );
   }
@@ -98,6 +104,7 @@ export function ProgressScreen({ data }: { data: AppData }) {
           </>
         )}
 
+        {hasCalorieData(data) && <CalorieChart data={data} days={range === "7" ? 7 : 30} now={now} />}
         <SectionTitle>Consistency</SectionTitle>
         <Card className="p-4">
           <Consistency data={data} range={range} now={now} />
@@ -277,5 +284,40 @@ function Records({ data, from }: { data: AppData; from: number }) {
         </div>
       ))}
     </Card>
+  );
+}
+
+function CalorieChart({ data, days, now }: { data: AppData; days: number; now: number }) {
+  const [view, setView] = useState<"eaten" | "burned">("eaten");
+  const today = startOfDay(now);
+  const list = Array.from({ length: days }, (_, i) => caloriesForDay(data, addDays(today, -(days - 1 - i))));
+  const logged = list.filter((d) => d.eaten > 0);
+  const avgEaten = logged.length ? logged.reduce((a, d) => a + d.eaten, 0) / logged.length : 0;
+  const burnedDays = list.filter((d) => d.burned > 0);
+  const avgBurned = burnedDays.length ? burnedDays.reduce((a, d) => a + d.burned, 0) / burnedDays.length : 0;
+  const bars = list.map((d) => ({
+    label: fmtDate(d.day, days <= 7 ? { weekday: "short" } : { month: "numeric", day: "numeric" }),
+    value: view === "eaten" ? d.eaten : d.burned,
+    detail: `net ${d.net > 0 ? "+" : ""}${fmtNum(d.net)}`,
+  }));
+  return (
+    <>
+      <SectionTitle>Calories</SectionTitle>
+      <Card className="p-4">
+        <Segmented
+          label="Calories view"
+          value={view}
+          onChange={setView}
+          options={[
+            { value: "eaten", label: "Eaten" },
+            { value: "burned", label: "Burned" },
+          ]}
+        />
+        <p className="tnum mb-2 mt-3 text-[13px] text-muted">
+          Last {days} days · average {fmtNum(view === "eaten" ? avgEaten : avgBurned)} kcal on days logged
+        </p>
+        <BarChart title={`Calories ${view} per day`} unit="kcal" bars={bars} />
+      </Card>
+    </>
   );
 }
