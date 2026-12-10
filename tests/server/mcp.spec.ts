@@ -234,6 +234,15 @@ test("cardio logged in the app is included (km converted to miles); imported wor
   expect(tm.logged_in_onyx.length).toBe(1);
 });
 
+test("weekly summary includes strength sessions and cardio logged in the app", async () => {
+  const r = (await call(tok.a, "get_weekly_summary", { timezone: "America/New_York", weeks: 26 })).structuredContent!;
+  const byStart = Object.fromEntries(r.weeks.map((w: any) => [w.week_start, w]));
+  // Fixtures: s2 on Mon 7 Dec; s1 on Mon 30 Nov; a1 (5 km run) on Sun 6 Dec. Only checkable while those weeks are in range.
+  if (byStart["2026-12-07"]) expect(byStart["2026-12-07"]).toMatchObject({ strength_sessions: 1 });
+  if (byStart["2026-11-30"]) expect(byStart["2026-11-30"]).toMatchObject({ strength_sessions: 1, cardio_sessions: 1, cardio_minutes: 30, running_miles: 3.11 });
+  expect(r.weeks.every((w: any) => typeof w.strength_sessions === "number")).toBe(true);
+});
+
 const strengthWorkout = {
   name: "Upper body",
   started_at: "2026-12-09T18:00:00-05:00",

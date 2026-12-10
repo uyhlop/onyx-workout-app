@@ -189,11 +189,20 @@ export function buildMcp(db: Db, p: Principal): McpServer {
     "get_weekly_summary",
     {
       title: "Weekly summary",
-      description: "Per week (Monday start): cardio minutes, running miles, workouts, active energy, and how many sessions lack energy data.",
+      description:
+        "Per week (Monday start): workouts, strength sessions, cardio sessions and minutes, running miles, active energy, and how many sessions lack energy data. " +
+        "Counts both imported workouts (Apple Health, assistants) and what the user logged in the Onyx app.",
       inputSchema: { timezone: tz, weeks: z.number().int().min(1).max(26).default(4) },
       annotations: ro,
     },
-    ({ timezone, weeks }) => guard(SCOPES.read, () => db.rpc("onyx_weekly_summary", { p_user: p.userId, p_tz: timezone, p_weeks: weeks })),
+    ({ timezone, weeks }) =>
+      guard(SCOPES.read, async () => {
+        const [summary, { doc }] = await Promise.all([
+          db.rpc<{ timezone: string; weeks: Parameters<typeof strength.addAppToWeeks>[0] }>("onyx_weekly_summary", { p_user: p.userId, p_tz: timezone, p_weeks: weeks }),
+          appDoc(),
+        ]);
+        return { ...summary, weeks: strength.addAppToWeeks(summary.weeks, doc, summary.timezone) };
+      }),
   );
 
   server.registerTool(
