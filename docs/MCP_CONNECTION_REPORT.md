@@ -122,9 +122,8 @@ Inspector schema-portability warnings (not errors):
 - 24 warnings on `log_workout` / `import_workouts`, for `["number","null"]` types.
 - Valid JSON Schema, accepted by ChatGPT; left unchanged.
 
-**Not yet executed:**
+**Not executed:**
 - **Vercel preview:** the preview deployment built successfully. Every request returns 500 `missing env ONYX_API_BASE_URL` because the API's env vars are scoped to Production only. I did not copy production secrets to Preview.
-- **Production post-merge tests:** pending authorization to merge (see §7).
 - **A real ChatGPT connection:** needs the user's ChatGPT account and an Onyx account.
 
 ## 6. Security findings
@@ -150,16 +149,48 @@ Inspector schema-portability warnings (not errors):
 
 ## 7. Production status
 
-- **Live production** (`main` @ `ab40404`) still runs the pre-repair code.
-- **Repair** is on `claude/mcp-repair` (draft PR against `main`).
-- Merging to `main` would:
-  - deploy the API to `https://onyx-api-sigma.vercel.app/mcp`;
-  - have the Supabase GitHub integration apply migration 7 (backward compatible, no data changes).
-- After merging I will repeat the protocol/auth probes and Inspector run against production. I will also run an end-to-end OAuth + tool test with a temporary synthetic user, deleted afterwards.
+**Live and verified.** PR #3 was merged to `main` (`ff88905`) with your approval.
+- Vercel production deploy READY: `https://onyx-api-sigma.vercel.app/mcp`.
+- Supabase applied migration `20261210000007`.
+
+**Production protocol probes** (2026-12-10, after deploy):
+
+| Probe | Result |
+|---|---|
+| `GET /mcp` | 405 |
+| Unauthenticated `initialize` | 401, `WWW-Authenticate: Bearer resource_metadata=…, scope="onyx.read onyx.write"` |
+| Bogus token | 401 `error="invalid_token"` |
+| `Origin: https://evil.example` | 403 |
+| `Origin: https://chatgpt.com` | passes the Origin check (401 until authorized) |
+| Protected-resource metadata | `scopes_supported: ["onyx.read","onyx.write"]` |
+
+**Production end-to-end test.** This used ChatGPT's real client identity (`https://chatgpt.com/oauth/client.json`, redirect `https://chatgpt.com/connector_platform_oauth_redirect`) and a temporary synthetic user. All steps passed:
+
+| Step | Result |
+|---|---|
+| Consent page | "Connect ChatGPT to Onyx?" |
+| Wrong password | Rejected with an error message |
+| Correct sign-in + allow | Redirect to ChatGPT with `code`, `state` and `iss` |
+| Token exchange (PKCE + `resource`) | Bearer access token, 3600 s, scope `onyx.read onyx.write`, **refresh token issued** |
+| `initialize` | Protocol `2025-11-25`, server `onyx` |
+| `tools/list` | 16 tools |
+| `get_user_profile` | Synthetic user's id/email |
+| `log_strength_workout` ×2 (same key) | `inserted`, then `duplicate` (same session id) |
+| `get_personal_records` / `get_training_history` | Logged session and bench-press record returned |
+| `log_workout` ×2 (same `external_id`) | 1 inserted; the retry replayed the same import run |
+| `get_cardio_progress` | Logged run returned; `avg_hr`/`max_hr` null, not invented |
+| Unknown exercise | Clean tool error |
+| Refresh grant | New access + rotated refresh token. The new access token works. |
+| Reusing the old refresh token | `invalid_grant`, and the newer access token is revoked (401) |
+| Replaying the authorization code | `invalid_grant`, and every token from that grant is revoked (401) |
+
+Afterwards both synthetic users and every row they created were deleted: workouts, sync runs, OAuth tokens/codes, app data, identities and users. Production then held 0 workouts, 0 sync runs, 0 OAuth tokens and 0 codes. The only remaining account is yours, which was created separately and was not touched.
+
+Cross-user isolation in production relies on the same code paths verified locally (§5); it was not re-run with two production users.
 
 ## 8. Connecting ChatGPT
 
-**Before you start.** Create your Onyx account in the app (Settings → Sign in or create account). Confirm the email, sign in on your phone, and open the app once so your data syncs.
+**Before you start** (done if you can already sign in to Onyx). Create your Onyx account in the app (Settings → Sign in or create account). Confirm the email, sign in on your phone, and open the app once so your data syncs.
 
 1. Open chatgpt.com → **Plugins** (chatgpt.com/plugins) → **+** → **Add custom MCP server**. Your plan or workspace may require developer mode to be enabled first.
 2. **Name:** `Onyx`. **Description:** "My workouts, strength log and cardio".
@@ -184,7 +215,7 @@ Sample requests:
 | Sign-in fails on the consent page | Account not created or email not confirmed. Reset your password from the app. |
 | "No Onyx app data yet" | Open Onyx on your phone while signed in, then retry. |
 | Can't log workouts | You connected read-only. Disconnect in Onyx → Settings → Connections & imports and reconnect with write. |
-| Stops working after an hour | Fixed by this repair. Before it, reconnect. |
+| Stops working after an hour | Fixed: refresh tokens are now issued. If a connection made before 2026-12-10 23:10 UTC stops, disconnect and reconnect it once. |
 | Tools missing | Refresh the connection, then open a new chat. |
 
 ## 9. Limitations

@@ -157,6 +157,8 @@ test("consent page: CSP, no framing, signed state; wrong password is refused", a
   const page = await call(`/oauth/authorize?${q}`);
   expect(page.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
   expect(page.headers.get("content-security-policy")).toContain("form-action 'self' https://chatgpt.com");
+  // no-referrer would make browsers post the form with `Origin: null`.
+  expect(page.headers.get("referrer-policy")).toBe("same-origin");
   const text = await page.text();
   expect(text).toContain("Connect ChatGPT to Onyx?");
   const req = /name="req" value="([^"]+)"/.exec(text)![1];
@@ -166,6 +168,12 @@ test("consent page: CSP, no framing, signed state; wrong password is refused", a
   // Tampered state, cross-site post, deny.
   expect((await call("/oauth/authorize", form({ req: req.slice(0, -2) + "xx", email: "a@example.test", password: "correct horse", action: "allow" }))).status).toBe(400);
   expect((await call("/oauth/authorize", form({ req, email: "a@example.test", password: "correct horse", action: "allow" }, { Origin: "https://evil.test" }))).status).toBe(403);
+  // Browsers that still send `Origin: null` (as iOS did in production) get through when Fetch Metadata says same-origin.
+  const nullOrigin = await call("/oauth/authorize", form({ req, email: "null-origin@example.test", password: "nope", action: "allow" }, { Origin: "null", "Sec-Fetch-Site": "same-origin" }));
+  expect(nullOrigin.status).toBe(200);
+  expect(await nullOrigin.text()).toContain("Email or password is incorrect");
+  expect((await call("/oauth/authorize", form({ req, email: "null-origin@example.test", password: "nope", action: "allow" }, { Origin: "null" }))).status).toBe(200);
+  expect((await call("/oauth/authorize", form({ req, email: "a@example.test", password: "correct horse", action: "allow" }, { Origin: "null", "Sec-Fetch-Site": "cross-site" }))).status).toBe(403);
   const deny = await call("/oauth/authorize", form({ req, action: "deny" }, { Origin: BASE }));
   const loc = new URL(deny.headers.get("location")!);
   expect(loc.origin + loc.pathname).toBe(CHATGPT_REDIRECT);

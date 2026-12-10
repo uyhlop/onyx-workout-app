@@ -36,6 +36,9 @@ export function html(title: string, body: string, opts: { status?: number; formA
       headers: {
         "Content-Type": "text/html; charset=utf-8",
         ...SECURITY,
+        // Not no-referrer: with it, browsers send `Origin: null` on the consent form post, which the
+        // same-origin check would then refuse. same-origin still sends nothing to other sites.
+        "Referrer-Policy": "same-origin",
         "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action ${formAction}; frame-ancestors 'none'; base-uri 'none'`,
         "X-Frame-Options": "DENY",
       },
