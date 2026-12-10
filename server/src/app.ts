@@ -32,6 +32,17 @@ export function depsFromEnv(): Deps {
 
 const MAX_BODY = 2_000_000;
 
+/**
+ * MCP Streamable HTTP: servers must validate Origin (DNS rebinding). Server-to-server
+ * clients (ChatGPT's backend, Claude's) send none; browsers send one. Allow known hosts
+ * and loopback (MCP Inspector). The bearer token is still required either way.
+ */
+const MCP_ORIGINS = [/^https:\/\/(chatgpt\.com|chat\.openai\.com|platform\.openai\.com|claude\.ai)$/, /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/];
+export function mcpOriginAllowed(origin: string | null, cfg: Config): boolean {
+  if (!origin) return true;
+  return [...MCP_ORIGINS, ...cfg.appOrigins].some((re) => re.test(origin));
+}
+
 function unauthorized(cfg: Config, hadToken: boolean, extra: Record<string, string> = {}): Response {
   const params = [`resource_metadata="${cfg.base}/.well-known/oauth-protected-resource/mcp"`, `scope="${SCOPES.read} ${SCOPES.write}"`];
   if (hadToken) params.unshift('error="invalid_token"');
@@ -146,7 +157,7 @@ async function rest(d: Deps, req: Request, path: string, p: Principal, h: Record
 
 const LANDING = (cfg: Config) => `<main><p class="brand">ONYX</p><h1>Onyx API</h1>
 <p class="muted">Connector endpoint for assistants: <code>${cfg.resource}</code></p>
-<p class="muted small">Add it as a custom connector (MCP) in ChatGPT or Claude. You'll sign in with your Onyx account and choose what to allow. Revoke access anytime in Onyx → Settings → Health.</p></main>`;
+<p class="muted small">Add it as a custom connector (MCP) in ChatGPT or Claude. You'll sign in with your Onyx account and choose what to allow. Revoke access anytime in Onyx → Settings → Connections &amp; imports.</p></main>`;
 
 export async function handle(d: Deps, req: Request): Promise<Response> {
   const url = new URL(req.url);
@@ -179,6 +190,7 @@ export async function handle(d: Deps, req: Request): Promise<Response> {
     // ---- MCP
     if (path === "/mcp") {
       if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405, { Allow: "POST" });
+      if (!mcpOriginAllowed(req.headers.get("origin"), d.cfg)) return json({ jsonrpc: "2.0", id: null, error: { code: -32000, message: "Origin not allowed" } }, 403);
       const p = await authenticate(req, d.db, d.cfg, d.lookupUser);
       if (!p) return unauthorized(d.cfg, !!req.headers.get("authorization"));
       if (!(await allow(d.db, `mcp:${p.userId}`, 120, 60))) return json({ error: "rate_limited" }, 429, { "Retry-After": "60" });
