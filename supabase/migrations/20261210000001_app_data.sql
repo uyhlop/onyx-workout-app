@@ -1,3 +1,4 @@
+-- Per-user app document (local-first sync). Idempotent.
 -- Workout app: run once in Supabase → SQL Editor.
 -- One JSON document per user, readable and writable only by that user.
 create table if not exists public.app_data (

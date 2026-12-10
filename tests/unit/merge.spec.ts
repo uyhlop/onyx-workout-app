@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
-import { defaultData } from "../src/lib/storage";
-import { mergeDocs, mergeTombstones, stable } from "../src/lib/sync";
-import type { AppData, Session } from "../src/lib/types";
+import { defaultData } from "../../src/lib/storage";
+import { mergeDocs, mergeTombstones, stable } from "../../src/lib/sync";
+import type { AppData, Session } from "../../src/lib/types";
 
 const sess = (id: string, startedAt: number, dayName = "Push A"): Session => ({ id, weekday: 1, dayName, startedAt, endedAt: startedAt + 1, reducedVolume: false, exercises: [], notes: "" });
 

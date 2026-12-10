@@ -2,7 +2,7 @@
 
 import { Cloud, CloudOff, LoaderCircle, LogOut, RefreshCw, TriangleAlert } from "lucide-react";
 import { useState } from "react";
-import { signIn, signOut, signUp, syncConfigured, syncNow, useSync } from "@/lib/sync";
+import { requestPasswordReset, resendConfirmation, signIn, signOut, signUp, syncConfigured, syncNow, useSync } from "@/lib/sync";
 import { useNow } from "@/lib/useNow";
 import { Button, Card, Field, inputCls, Segmented, Sheet, toast } from "./ui";
 
@@ -81,69 +81,148 @@ export function AccountCard() {
   );
 }
 
+type Mode = "in" | "up" | "forgot";
+
 function AuthSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [mode, setMode] = useState<"in" | "up">("in");
+  const [mode, setMode] = useState<Mode>("in");
   const [email, setEmail] = useState("");
   const [pw, setPw] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [sent, setSent] = useState<null | "confirm" | "reset">(null);
+  const [needsConfirm, setNeedsConfirm] = useState(false);
+
+  const switchMode = (m: Mode) => {
+    setMode(m);
+    setErr(null);
+    setSent(null);
+    setNeedsConfirm(false);
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.includes("@")) return setErr("Enter your email address.");
-    if (pw.length < 6) return setErr("Use a password of at least 6 characters.");
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) return setErr("Enter your email address.");
+    if (mode !== "forgot" && pw.length < 8) return setErr("Use a password of at least 8 characters.");
     setBusy(true);
     setErr(null);
-    const r = mode === "in" ? await signIn(email, pw) : await signUp(email, pw);
-    setBusy(false);
-    if (r) return setErr(r);
+    setNeedsConfirm(false);
+    if (mode === "forgot") {
+      const r = await requestPasswordReset(email);
+      setBusy(false);
+      return r ? setErr(r) : setSent("reset");
+    }
+    if (mode === "up") {
+      const r = await signUp(email, pw);
+      setBusy(false);
+      if (r.error) return setErr(r.error);
+      if (r.checkEmail) return setSent("confirm");
+    } else {
+      const r = await signIn(email, pw);
+      setBusy(false);
+      if (r) {
+        setNeedsConfirm(/confirm your email/i.test(r));
+        return setErr(r);
+      }
+    }
     setPw("");
     onClose();
     toast(mode === "in" ? "Signed in. Syncing your data…" : "Account created. Your data is syncing.");
   };
 
+  const resend = async () => {
+    setBusy(true);
+    const r = await resendConfirmation(email);
+    setBusy(false);
+    if (r) setErr(r);
+    else {
+      setErr(null);
+      setNeedsConfirm(false);
+      setSent("confirm");
+    }
+  };
+
+  const title = mode === "in" ? "Sign in" : mode === "up" ? "Create account" : "Reset password";
+
   return (
-    <Sheet open={open} onClose={onClose} title={mode === "in" ? "Sign in" : "Create account"}>
-      <form onSubmit={submit} className="space-y-4 pb-3" noValidate>
-        <Segmented
-          label="Account action"
-          value={mode}
-          onChange={(m) => {
-            setMode(m);
-            setErr(null);
-          }}
-          options={[
-            { value: "in", label: "Sign in" },
-            { value: "up", label: "Create account" },
-          ]}
-        />
-        <Field label="Email">
-          <input className={inputCls} type="email" autoComplete="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
-        </Field>
-        <Field label="Password">
-          <input
-            className={inputCls}
-            type="password"
-            autoComplete={mode === "in" ? "current-password" : "new-password"}
-            value={pw}
-            onChange={(e) => setPw(e.target.value)}
-            placeholder={mode === "up" ? "At least 6 characters" : ""}
-          />
-        </Field>
-        {err && (
-          <p role="alert" className="text-[14px] text-danger">
-            {err}
+    <Sheet open={open} onClose={onClose} title={title}>
+      {sent ? (
+        <div className="space-y-4 pb-3" data-testid="check-email">
+          <p className="text-[17px] font-semibold">Check your email</p>
+          <p className="text-[15px] leading-relaxed text-ink-2">
+            {sent === "confirm"
+              ? `We sent a confirmation link to ${email.trim()}. Open it on this device to finish creating your account, then come back and sign in.`
+              : `If ${email.trim()} has an Onyx account, we sent a link to choose a new password.`}
           </p>
-        )}
-        <p className="text-[13px] leading-relaxed text-muted">
-          {mode === "up"
-            ? "Anything already on this device is added to your new account."
-            : "Workouts on this device and in your account are combined; nothing is overwritten."}
-        </p>
-        <Button type="submit" variant="primary" size="lg" className="w-full" disabled={busy}>
-          {busy ? "Please wait…" : mode === "in" ? "Sign in" : "Create account"}
-        </Button>
-      </form>
+          <p className="text-[13px] leading-relaxed text-muted">
+            Using Onyx from your Home Screen? The link opens in Safari; after confirming there, return to the app and sign in with your password. Nothing arrived after a few
+            minutes? Check spam, then try again.
+          </p>
+          {sent === "confirm" && (
+            <Button className="w-full" onClick={resend} disabled={busy}>
+              Resend confirmation email
+            </Button>
+          )}
+          <Button variant="primary" className="w-full" onClick={() => switchMode("in")}>
+            Back to sign in
+          </Button>
+        </div>
+      ) : (
+        <form onSubmit={submit} className="space-y-4 pb-3" noValidate>
+          {mode !== "forgot" && (
+            <Segmented
+              label="Account action"
+              value={mode}
+              onChange={(m) => switchMode(m)}
+              options={[
+                { value: "in", label: "Sign in" },
+                { value: "up", label: "Create account" },
+              ]}
+            />
+          )}
+          <Field label="Email">
+            <input className={inputCls} type="email" autoComplete="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+          </Field>
+          {mode !== "forgot" && (
+            <Field label="Password">
+              <input
+                className={inputCls}
+                type="password"
+                autoComplete={mode === "in" ? "current-password" : "new-password"}
+                value={pw}
+                onChange={(e) => setPw(e.target.value)}
+                placeholder={mode === "up" ? "At least 8 characters" : ""}
+              />
+            </Field>
+          )}
+          {err && (
+            <p role="alert" className="text-[14px] text-danger">
+              {err}
+            </p>
+          )}
+          {needsConfirm && (
+            <Button className="w-full" onClick={resend} disabled={busy}>
+              Resend confirmation email
+            </Button>
+          )}
+          {mode !== "forgot" && (
+            <p className="text-[13px] leading-relaxed text-muted">
+              {mode === "up"
+                ? "We'll email you a link to confirm your address. Anything already on this device is added to your account."
+                : "Workouts on this device and in your account are combined; nothing is overwritten."}
+            </p>
+          )}
+          <Button type="submit" variant="primary" size="lg" className="w-full" disabled={busy}>
+            {busy ? "Please wait…" : mode === "in" ? "Sign in" : mode === "up" ? "Create account" : "Email me a reset link"}
+          </Button>
+          <button
+            type="button"
+            className="min-h-11 w-full text-[14px] font-medium text-ink-2 underline underline-offset-4"
+            onClick={() => switchMode(mode === "forgot" ? "in" : "forgot")}
+          >
+            {mode === "forgot" ? "Back to sign in" : "Forgot password?"}
+          </button>
+        </form>
+      )}
     </Sheet>
   );
 }

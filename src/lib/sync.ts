@@ -15,12 +15,16 @@
 
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import { useSyncExternalStore } from "react";
+import { callbackUrl, friendlyAuthError, parseCallback } from "./authRedirect";
 import { migrate } from "./storage";
 import { store } from "./store";
 import type { AppData } from "./types";
 
-const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
-const SB_KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
+// NEXT_PUBLIC_ONYX_* point at the Onyx Supabase project; the older names are
+// the ones the Vercel Marketplace integration injects (kept as a fallback).
+const SB_URL = process.env.NEXT_PUBLIC_ONYX_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+const SB_KEY =
+  process.env.NEXT_PUBLIC_ONYX_SUPABASE_KEY || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
 export const syncConfigured = Boolean(SB_URL && SB_KEY);
 
 const META_KEY = "bo-ppl:sync";
@@ -136,11 +140,14 @@ let again = false;
 let lastPushedAt = 0;
 let initialized = false;
 
-async function getClient(): Promise<SupabaseClient> {
+/** The shared Supabase client (loaded on demand). */
+export async function getClient(): Promise<SupabaseClient> {
   if (client) return client;
   const { createClient } = await import("@supabase/supabase-js");
   client = createClient(SB_URL, SB_KEY, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: AUTH_KEY },
+    // PKCE: email links carry a one-time code, never tokens in the URL. The
+    // /auth/callback page exchanges it explicitly (detectSessionInUrl off).
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, flowType: "pkce", storageKey: AUTH_KEY },
   });
   client.auth.onAuthStateChange((event, session) => {
     if (event === "SIGNED_OUT") onSignedOut();
@@ -287,10 +294,11 @@ async function syncOnce() {
 
 // ---------- account actions ----------
 function friendly(msg: string) {
-  if (/email not confirmed/i.test(msg)) return "Email not confirmed.";
+  if (/email not confirmed/i.test(msg)) return "Confirm your email first: open the link we sent you, then sign in here.";
   if (/invalid login credentials/i.test(msg)) return "Wrong email or password.";
   if (/already registered|already exists/i.test(msg)) return "That email already has an account. Sign in instead.";
-  if (/password should be at least/i.test(msg)) return "Use a password of at least 6 characters.";
+  if (/password should be at least|weak password/i.test(msg)) return "Use a password of at least 8 characters.";
+  if (/same.*password|different from the old/i.test(msg)) return "Choose a password you haven't used for Onyx before.";
   if (/rate limit/i.test(msg)) return "Too many attempts. Wait a few minutes and try again.";
   if (/failed to fetch|network/i.test(msg)) return "You're offline. Connect to the internet to sign in.";
   return msg;
@@ -308,18 +316,58 @@ export async function signIn(email: string, password: string): Promise<string | 
   }
 }
 
-export async function signUp(email: string, password: string): Promise<string | null> {
+export type SignUpResult = { error: string | null; checkEmail: boolean };
+
+export async function signUp(email: string, password: string): Promise<SignUpResult> {
   try {
     const c = await getClient();
-    const { data, error } = await c.auth.signUp({ email: email.trim(), password });
-    if (error) return friendly(error.message);
+    const { data, error } = await c.auth.signUp({
+      email: email.trim(),
+      password,
+      options: { emailRedirectTo: callbackUrl(typeof window !== "undefined" ? window.location.origin : null) },
+    });
+    if (error) return { error: friendly(error.message), checkEmail: false };
     if (data.session?.user) {
       await onSignedIn(data.session.user.id, data.session.user.email ?? null);
-      return null;
+      return { error: null, checkEmail: false };
     }
-    // Email confirmation is turned on in Supabase: try signing in anyway, and explain if it's blocked.
-    const r = await signIn(email, password);
-    return r && /not confirmed/i.test(r) ? "Account created. Confirm it from the email Supabase sent, then sign in." : r;
+    return { error: null, checkEmail: true };
+  } catch (e) {
+    return { error: friendly(e instanceof Error ? e.message : String(e)), checkEmail: false };
+  }
+}
+
+export async function resendConfirmation(email: string): Promise<string | null> {
+  try {
+    const c = await getClient();
+    const { error } = await c.auth.resend({
+      type: "signup",
+      email: email.trim(),
+      options: { emailRedirectTo: callbackUrl(typeof window !== "undefined" ? window.location.origin : null) },
+    });
+    return error ? friendly(error.message) : null;
+  } catch (e) {
+    return friendly(e instanceof Error ? e.message : String(e));
+  }
+}
+
+export async function requestPasswordReset(email: string): Promise<string | null> {
+  try {
+    const c = await getClient();
+    const { error } = await c.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: callbackUrl(typeof window !== "undefined" ? window.location.origin : null, "reset"),
+    });
+    return error ? friendly(error.message) : null;
+  } catch (e) {
+    return friendly(e instanceof Error ? e.message : String(e));
+  }
+}
+
+export async function updatePassword(password: string): Promise<string | null> {
+  try {
+    const c = await getClient();
+    const { error } = await c.auth.updateUser({ password });
+    return error ? friendly(error.message) : null;
   } catch (e) {
     return friendly(e instanceof Error ? e.message : String(e));
   }
@@ -330,4 +378,50 @@ export async function signOut() {
   const c = await getClient();
   await c.auth.signOut().catch(() => {});
   onSignedOut();
+}
+
+export type CallbackOutcome =
+  | { status: "signed-in"; recovery: boolean }
+  | { status: "confirmed" } // email confirmed, but this browser can't finish sign-in (e.g. link opened outside the installed app)
+  | { status: "error"; message: string };
+
+/**
+ * Finishes an email link (confirmation, password reset). Handles the PKCE
+ * code, token_hash links and the legacy implicit fragment. Never trusts the
+ * URL for where to go next: callers pass the result through safeNext.
+ */
+export async function completeAuthCallback(href: string): Promise<CallbackOutcome> {
+  const p = parseCallback(href);
+  if (p.kind === "error") return { status: "error", message: friendlyAuthError(p.code) };
+  if (p.kind === "none") return { status: "error", message: "This link is missing its sign-in code. Request a new one from the sign-in screen." };
+  try {
+    const c = await getClient();
+    let recovery = false;
+    if (p.kind === "code") {
+      const { data, error } = await c.auth.exchangeCodeForSession(p.code);
+      if (error) {
+        // The confirmation itself already happened at Supabase before the redirect;
+        // only the code verifier (stored by the browser that signed up) is missing.
+        if (/code verifier|code_verifier|pkce|both auth code/i.test(error.message)) return { status: "confirmed" };
+        return { status: "error", message: friendlyAuthError(error.code || error.message) };
+      }
+      if (!data.session) return { status: "error", message: friendlyAuthError("unknown") };
+    } else if (p.kind === "token_hash") {
+      const { error } = await c.auth.verifyOtp({ token_hash: p.tokenHash, type: p.type });
+      if (error) return { status: "error", message: friendlyAuthError(error.code || error.message) };
+      recovery = p.type === "recovery";
+    } else {
+      const { error } = await c.auth.setSession({ access_token: p.accessToken, refresh_token: p.refreshToken });
+      if (error) return { status: "error", message: friendlyAuthError(error.code || error.message) };
+      recovery = p.type === "recovery";
+    }
+    const { data } = await c.auth.getUser();
+    if (!data.user) return { status: "error", message: friendlyAuthError("unknown") };
+    await onSignedIn(data.user.id, data.user.email ?? null);
+    return { status: "signed-in", recovery };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    if (/code verifier|pkce/i.test(msg)) return { status: "confirmed" };
+    return { status: "error", message: friendly(msg) };
+  }
 }

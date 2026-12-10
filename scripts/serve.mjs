@@ -15,10 +15,11 @@ createServer(async (req, res) => {
   const path = decodeURIComponent(new URL(req.url, "http://x").pathname);
   let file = normalize(join(ROOT, path));
   if (!file.startsWith(ROOT)) return res.writeHead(403).end();
-  try {
-    if ((await stat(file)).isDirectory()) file = join(file, "index.html");
-  } catch {
-    try { await stat(file + ".html"); file += ".html"; } catch { /* 404 below */ }
+  // Same lookup order as Vercel: exact file, then "<path>.html", then "<path>/index.html".
+  const isFile = async (f) => (await stat(f).catch(() => null))?.isFile() ?? false;
+  if (!(await isFile(file))) {
+    if (await isFile(file.replace(/\/$/, "") + ".html")) file = file.replace(/\/$/, "") + ".html";
+    else file = join(file, "index.html");
   }
   try {
     const body = await readFile(file);

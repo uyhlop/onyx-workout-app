@@ -50,6 +50,12 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // Auth links from emails (/auth/callback, /auth/reset) must reach their own
+  // page, never the cached home shell, so they go to the network first.
+  if (req.mode === "navigate" && url.pathname.startsWith("/auth/")) {
+    event.respondWith(fetch(req).catch(() => caches.match("/", { cacheName: CACHE })));
+    return;
+  }
   if (req.mode === "navigate") {
     event.respondWith(caches.match("/", { cacheName: CACHE }).then((hit) => hit || fetch(req)));
     return;

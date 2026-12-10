@@ -4,6 +4,8 @@ const PORT = 4173;
 
 export default defineConfig({
   testDir: "./tests",
+  // Node-only suites (database, server) run via playwright.unit.config.ts.
+  testIgnore: ["db/**", "server/**", "unit/**"],
   timeout: 60_000,
   fullyParallel: true,
   workers: 4,

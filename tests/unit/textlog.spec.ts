@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
-import { allExercises } from "../src/lib/exercises";
-import { defaultProgram } from "../src/lib/program";
-import { parseWorkoutText, wordsToDigits } from "../src/lib/textlog";
+import { allExercises } from "../../src/lib/exercises";
+import { defaultProgram } from "../../src/lib/program";
+import { parseWorkoutText, wordsToDigits } from "../../src/lib/textlog";
 
 const ex = allExercises([]);
 const prefer = defaultProgram().days.flatMap((d) => d.exercises.map((e) => e.exerciseId));
