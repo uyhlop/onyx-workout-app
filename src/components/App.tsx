@@ -1,9 +1,10 @@
 "use client";
 
 import { ChartLine, CalendarDays, Dumbbell, History, Settings as SettingsIcon } from "lucide-react";
-import { lazy, Suspense, useEffect, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { haptic, installAudioUnlock } from "@/lib/feedback";
 import { initSync } from "@/lib/sync";
+import { needsSetup } from "@/lib/plan";
 import { flush, store, useApp, useSaveError } from "@/lib/store";
 import type { Theme } from "@/lib/types";
 import { cx } from "@/lib/utils";
@@ -13,9 +14,10 @@ import { ProgressScreen } from "./screens/Progress";
 import { SettingsScreen } from "./screens/Settings";
 import { TodayScreen } from "./screens/Today";
 import { RestTimerBar } from "./RestTimer";
+import { SetupFlow } from "./Setup";
 import { toast, Toasts } from "./ui";
 
-export type Tab = "today" | "program" | "history" | "progress" | "health" | "settings";
+export type Tab = "today" | "program" | "history" | "progress" | "health" | "settings" | "setup";
 // Connections & imports (formerly the Health tab) is opened from Settings and
 // loaded on demand: most sessions never need its import parser.
 const HealthScreen = lazy(() => import("./screens/Health").then((m) => ({ default: m.HealthScreen })));
@@ -31,12 +33,19 @@ const TABS: { id: Tab; label: string; Icon: typeof Dumbbell }[] = [
 function readTab(): Tab {
   const h = window.location.hash.replace("#", "") as Tab;
   // "health" is a screen without a tab (opened from Settings, and the target of import links).
-  return h === "health" || TABS.some((t) => t.id === h) ? h : "today";
+  return h === "health" || h === "setup" || TABS.some((t) => t.id === h) ? h : "today";
 }
 
 function subscribeHash(fn: () => void) {
   window.addEventListener("hashchange", fn);
   return () => window.removeEventListener("hashchange", fn);
+}
+
+let setupReturn: Tab = "settings";
+/** Opens Goals & profile; closing it returns to the screen it was opened from. */
+export function openSetup(from: Tab) {
+  setupReturn = from;
+  navigate("setup");
 }
 
 export function navigate(tab: Tab) {
@@ -98,6 +107,7 @@ function registerServiceWorker() {
 
 export function App() {
   const data = useApp();
+  const [setupOnLaunch, setSetupOnLaunch] = useState<boolean | null>(null);
   const tab = useSyncExternalStore(subscribeHash, readTab, () => "today" as Tab);
   const saveError = useSaveError();
   const theme = data?.settings.theme;
@@ -120,11 +130,26 @@ export function App() {
     return () => mq.removeEventListener("change", fn);
   }, [theme]);
 
+  // Setting state during render (not in an effect) is React's pattern for deriving from a prop once.
+  if (data && setupOnLaunch === null) setSetupOnLaunch(needsSetup(data));
+
   if (!data) {
     return (
       <div className="flex min-h-dvh items-center justify-center" aria-busy="true">
         <Dumbbell className="animate-pulse text-muted" size={32} aria-label="Loading" />
       </div>
+    );
+  }
+
+  // New users get the full-screen setup; anyone can reopen it from Settings → Goals & profile.
+  // Decided once per launch, so clearing history mid-session doesn't throw someone into it.
+  const firstRun = (setupOnLaunch ?? needsSetup(data)) && needsSetup(data);
+  if (firstRun || tab === "setup") {
+    return (
+      <>
+        <SetupFlow key={firstRun ? "new" : "edit"} data={data} mode={firstRun ? "new" : "edit"} onExit={() => navigate(firstRun ? "today" : setupReturn)} />
+        <Toasts />
+      </>
     );
   }
 

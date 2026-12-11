@@ -18,10 +18,21 @@ export { expect };
 export const MONDAY = new Date("2026-12-07T09:00:00");
 export const SUNDAY = new Date("2026-12-13T09:00:00");
 
-export async function openApp(page: Page, at: Date = MONDAY, hash = "") {
+/**
+ * Most suites test the app itself, not first-run setup (tests/setup.spec.ts covers that):
+ * start them as a user who already finished setup, unless a seed wrote data first.
+ */
+export async function setupDone(page: Page) {
+  await page.addInitScript(() => {
+    if (!localStorage.getItem("bo-ppl:data")) localStorage.setItem("bo-ppl:data", JSON.stringify({ schemaVersion: 1, profile: { completedAt: 1 } }));
+  });
+}
+
+export async function openApp(page: Page, at: Date = MONDAY, hash = "", { firstRun = false } = {}) {
   await page.clock.install({ time: at });
+  if (!firstRun) await setupDone(page);
   await page.goto("/" + hash);
-  await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
+  if (!firstRun) await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
 }
 
 export async function tab(page: Page, name: string) {

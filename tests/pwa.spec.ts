@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, setupDone, test } from "./fixtures";
 
 test.describe("PWA + offline", () => {
   test.use({ serviceWorkers: "allow" });
@@ -53,6 +53,7 @@ test.describe("PWA + offline", () => {
 
   test("works fully offline after first load, including logging and reopening", async ({ page, context, errors }) => {
     void errors;
+    await setupDone(page);
     await page.goto("/");
     await page.evaluate(async () => {
       await navigator.serviceWorker.ready;

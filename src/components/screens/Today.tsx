@@ -15,7 +15,7 @@ import { fromLocal, isRun, mergeCardio, weeklyTotals } from "@/lib/cardio";
 import { cachedImportedCardio } from "@/lib/cardioRemote";
 import { useSync } from "@/lib/sync";
 import { fmtDistance } from "@/lib/units";
-import { navigate } from "../App";
+import { navigate, openSetup } from "../App";
 import { addDays, cx, dateKey, DAY_NAMES, DAY_SHORT, fmtDate, sameDay, weekdayIndex } from "@/lib/utils";
 import { ActivitySheet, type ActivityKind } from "../ActivityLog";
 import { CaloriesCard } from "../Calories";
@@ -65,6 +65,20 @@ function Dashboard({ data }: { data: AppData }) {
         }
       />
       <div className="px-4">
+        {!data.profile.completedAt && !data.profile.skippedAt && (
+          <Card className="mb-3 p-4" data-testid="setup-card">
+            <p className="text-[16px] font-semibold">Set your goals</p>
+            <p className="mt-0.5 text-[14px] leading-snug text-muted">Tell Onyx your goals, health info and schedule. It can build a plan around them; your current program stays unless you choose to replace it.</p>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <Button size="sm" variant="primary" onClick={() => openSetup("today")}>
+                Set up
+              </Button>
+              <Button size="sm" onClick={() => store.update((d) => ({ ...d, profile: { ...d.profile, skippedAt: Date.now() } }), true)}>
+                Not now
+              </Button>
+            </div>
+          </Card>
+        )}
         <Card className="p-5">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
