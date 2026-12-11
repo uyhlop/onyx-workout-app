@@ -51,6 +51,10 @@ jobs:
         run: npx playwright test -c playwright.unit.config.ts
       - name: Build
         run: npm run build
+        env:
+          # Placeholders so the sign-in UI is built; the browser tests block all Supabase traffic.
+          NEXT_PUBLIC_ONYX_SUPABASE_URL: https://ci-placeholder.supabase.co
+          NEXT_PUBLIC_ONYX_SUPABASE_KEY: ci-placeholder-key
       - run: npx playwright install --with-deps chromium
       - name: Browser tests
         run: npx playwright test --trace off
