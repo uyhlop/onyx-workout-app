@@ -34,17 +34,31 @@ export function fmtSeconds(sec: number | null | undefined): string {
   return `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
 }
 
-export function setVolume(s: SetEntry): number {
+/**
+ * What counts as load for volume. Bodyweight exercises (pull-ups, dips) count
+ * the user's body weight plus any added weight when body weight is known;
+ * otherwise only the added weight, as before. Uses today's body weight: there
+ * is no weigh-in history yet.
+ */
+export interface VolumeCtx {
+  bodyweight: number | null;
+  custom: ExerciseDef[];
+}
+
+export const volumeCtx = (d: Pick<AppData, "settings" | "customExercises">): VolumeCtx => ({ bodyweight: d.settings.bodyweight, custom: d.customExercises });
+
+export function setVolume(s: SetEntry, bodyLoad = 0): number {
   if (!isCounted(s)) return 0;
-  return (s.weight ?? 0) * (s.reps ?? 0);
+  return ((s.weight ?? 0) + bodyLoad) * (s.reps ?? 0);
 }
 
-export function exerciseVolume(e: SessionExercise): number {
-  return e.sets.reduce((a, s) => a + setVolume(s), 0);
+export function exerciseVolume(e: SessionExercise, ctx?: VolumeCtx): number {
+  const bodyLoad = ctx?.bodyweight && getExercise(e.exerciseId, ctx.custom).bodyweight ? ctx.bodyweight : 0;
+  return e.sets.reduce((a, s) => a + setVolume(s, bodyLoad), 0);
 }
 
-export function sessionVolume(s: Session): number {
-  return s.exercises.reduce((a, e) => a + exerciseVolume(e), 0);
+export function sessionVolume(s: Session, ctx?: VolumeCtx): number {
+  return s.exercises.reduce((a, e) => a + exerciseVolume(e, ctx), 0);
 }
 
 export function sessionWorkingSets(s: Session): number {
@@ -286,9 +300,10 @@ export function weekSummary(data: AppData, now = Date.now()) {
   return {
     weekStart: ws,
     planned,
-    completed: done.length,
+    // Distinct training days: a morning and an evening session on Monday count once.
+    completed: doneDays.size,
     doneDays,
-    pct: planned ? Math.min(100, Math.round((Math.min(done.length, planned) / planned) * 100)) : 0,
+    pct: planned ? Math.min(100, Math.round((Math.min(doneDays.size, planned) / planned) * 100)) : 0,
   };
 }
 

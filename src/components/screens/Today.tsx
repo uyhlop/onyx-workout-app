@@ -168,7 +168,7 @@ function Dashboard({ data }: { data: AppData }) {
             </ProgressRing>
             <div className="min-w-0 flex-1">
               <p className="tnum text-[17px] font-semibold">
-                {week.completed} of {week.planned} sessions
+                {week.completed} of {week.planned} training days
               </p>
               <p className="text-[14px] text-muted">
                 {streak > 0 ? `${streak}-day training streak` : "Log a workout to start a streak"}

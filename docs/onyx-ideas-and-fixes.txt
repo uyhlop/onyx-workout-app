@@ -225,7 +225,7 @@ Bigger bets (only if Onyx grows beyond personal use)
 -----------------------------------------------------------------------------
 SUGGESTED ORDER
 -----------------------------------------------------------------------------
-Week 1 (quick, high value):
+Week 1 (quick, high value): DONE (December 11, 2026)
 - Bug 3 (kg increments) and bug 4 (unit conversion of the profile)
 - Bug 8 (weekly count) and bug 9 (bodyweight volume)
 - Security headers (bug 7)

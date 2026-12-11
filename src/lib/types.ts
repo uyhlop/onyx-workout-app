@@ -235,6 +235,10 @@ export interface Settings {
   distanceUnit: "mi" | "km";
   /** How effort is shown. Stored as RIR either way (RPE = 10 − RIR). */
   effort: "rir" | "rpe";
+  /** Keep the screen on during a workout (Screen Wake Lock). */
+  keepAwake: boolean;
+  /** Barbell weight for the plate calculator, in settings.unit. Null: 45 lb / 20 kg. */
+  barWeight: number | null;
 }
 
 export type Goal = "muscle" | "strength" | "fat_loss" | "endurance" | "health";

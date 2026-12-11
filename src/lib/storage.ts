@@ -26,7 +26,27 @@ export function defaultSettings(): Settings {
     calorieGoal: null,
     distanceUnit: "mi",
     effort: "rir",
+    keepAwake: true,
+    barWeight: null,
   };
+}
+
+/** Load increments that suit each weight unit. */
+export function defaultIncrements(unit: Settings["unit"]): Pick<Settings, "incUpper" | "incLower"> {
+  return unit === "kg" ? { incUpper: 2.5, incLower: 5 } : { incUpper: 5, incLower: 10 };
+}
+
+/** Switch the weight unit, converting every stored weight (rounded to 0.5 kg / 1 lb). */
+export function convertUnits(d: AppData, factor: number, unit: Settings["unit"]): AppData {
+  const step = unit === "kg" ? 0.5 : 1;
+  const r = (w: number | null) => (w === null ? null : Math.round((w * factor) / step) * step);
+  const sessions = d.sessions.map((s) => ({ ...s, exercises: s.exercises.map((e) => ({ ...e, sets: e.sets.map((x) => ({ ...x, weight: r(x.weight) })) })) }));
+  const active = d.active ? { ...d.active, exercises: d.active.exercises.map((e) => ({ ...e, sets: e.sets.map((x) => ({ ...x, weight: r(x.weight) })) })) } : null;
+  const bw = d.settings.bodyweight === null ? null : Math.round(d.settings.bodyweight * factor * 10) / 10;
+  // Weights entered during setup are in the same unit and must move with it.
+  const baselines = Object.fromEntries(Object.entries(d.profile.baselines).map(([id, b]) => [id, { ...b, weight: r(b.weight) ?? b.weight }]));
+  const targetWeight = d.profile.targetWeight === null ? null : Math.round(d.profile.targetWeight * factor * 10) / 10;
+  return { ...d, sessions, active, profile: { ...d.profile, baselines, targetWeight }, settings: { ...d.settings, unit, bodyweight: bw, barWeight: null, ...defaultIncrements(unit) } };
 }
 
 export function defaultProfile(): Profile {

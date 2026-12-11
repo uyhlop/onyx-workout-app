@@ -1,4 +1,4 @@
-import { sessionsInRange, sessionVolume } from "./training";
+import { sessionsInRange, sessionVolume, volumeCtx } from "./training";
 import type { AppData, CardioType, CheckIn, Intensity } from "./types";
 import { addDays, startOfDay } from "./utils";
 
@@ -42,8 +42,8 @@ export function recoveryAdvice(data: AppData): RecoveryAdvice | null {
   const today = startOfDay(Date.now());
   const last7 = sessionsInRange(data.sessions, addDays(today, -6), addDays(today, 1));
   const prev21 = sessionsInRange(data.sessions, addDays(today, -27), addDays(today, -6));
-  const vol7 = last7.reduce((a, s) => a + sessionVolume(s), 0);
-  const avgPrev = prev21.length ? prev21.reduce((a, s) => a + sessionVolume(s), 0) / 3 : 0;
+  const vol7 = last7.reduce((a, s) => a + sessionVolume(s, volumeCtx(data)), 0);
+  const avgPrev = prev21.length ? prev21.reduce((a, s) => a + sessionVolume(s, volumeCtx(data)), 0) / 3 : 0;
   const spike = avgPrev > 0 && vol7 > avgPrev * 1.25;
 
   let score = 0;
