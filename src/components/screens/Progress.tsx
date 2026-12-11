@@ -5,7 +5,7 @@ import { lazy, Suspense, useMemo, useState } from "react";
 import { useNow } from "@/lib/useNow";
 import { caloriesForDay, hasCalorieData } from "@/lib/nutrition";
 import { getExercise, MUSCLE_LABEL } from "@/lib/exercises";
-import { computeRecords, e1rm, isCounted, sessionDuration, sessionVolume, sessionWorkingSets } from "@/lib/training";
+import { computeRecords, e1rm, isCounted, sessionDuration, sessionVolume, sessionWorkingSets, volumeCtx, type VolumeCtx } from "@/lib/training";
 import type { AppData, Muscle, Session } from "@/lib/types";
 import { addDays, fmtCompact, fmtDate, fmtNum, startOfDay, startOfWeek } from "@/lib/utils";
 import { BarChart, Heatmap, HBars, LineChart } from "../charts";
@@ -81,7 +81,7 @@ function StrengthProgress({ data }: { data: AppData }) {
     );
   }
 
-  const totalVol = sessions.reduce((a, s) => a + sessionVolume(s), 0);
+  const totalVol = sessions.reduce((a, s) => a + sessionVolume(s, volumeCtx(data)), 0);
   const totalSets = sessions.reduce((a, s) => a + sessionWorkingSets(s), 0);
   const avgDur = sessions.length ? sessions.reduce((a, s) => a + sessionDuration(s), 0) / sessions.length : 0;
 
@@ -122,7 +122,7 @@ function StrengthProgress({ data }: { data: AppData }) {
             <StrengthChart data={data} sessions={sessions} />
             <SectionTitle>Training volume</SectionTitle>
             <Card className="p-4">
-              <VolumeChart sessions={sessions} range={range} from={from} unit={unit} now={now} />
+              <VolumeChart sessions={sessions} range={range} from={from} unit={unit} now={now} ctx={volumeCtx(data)} />
             </Card>
             <SectionTitle>Sets per muscle group</SectionTitle>
             <Card className="p-4">
@@ -194,7 +194,7 @@ function StrengthChart({ data, sessions }: { data: AppData; sessions: Session[] 
   );
 }
 
-function VolumeChart({ sessions, range, from, unit, now }: { sessions: Session[]; range: Range; from: number; unit: string; now: number }) {
+function VolumeChart({ sessions, range, from, unit, now, ctx }: { sessions: Session[]; range: Range; from: number; unit: string; now: number; ctx: VolumeCtx }) {
   const daily = range === "7";
   const buckets = new Map<number, number>();
   const end = startOfDay(now);
@@ -202,7 +202,7 @@ function VolumeChart({ sessions, range, from, unit, now }: { sessions: Session[]
   else for (let t = startOfWeek(from); t <= end; t = addDays(t, 7)) buckets.set(t, 0);
   for (const s of sessions) {
     const k = daily ? startOfDay(s.startedAt) : startOfWeek(s.startedAt);
-    buckets.set(k, (buckets.get(k) ?? 0) + sessionVolume(s));
+    buckets.set(k, (buckets.get(k) ?? 0) + sessionVolume(s, ctx));
   }
   const bars = [...buckets.entries()].map(([t, v]) => ({
     label: daily ? fmtDate(t, { weekday: "short" }) : fmtDate(t, { month: "numeric", day: "numeric" }),

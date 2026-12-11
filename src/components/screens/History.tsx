@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { deleteSession } from "@/lib/actions";
 import { getExercise } from "@/lib/exercises";
 import { store } from "@/lib/store";
-import { e1rm, fmtSeconds, isCounted, sessionDuration, sessionPRs, sessionVolume, sessionWorkingSets, setSeconds, trackingOf } from "@/lib/training";
+import { e1rm, fmtSeconds, isCounted, sessionDuration, sessionPRs, sessionVolume, sessionWorkingSets, setSeconds, trackingOf, volumeCtx } from "@/lib/training";
 import type { Activity, AppData, Session } from "@/lib/types";
 import { cx, fmtCompact, fmtDate, fmtDuration, fmtNum, fmtWeight } from "@/lib/utils";
 import { ActivitySheet, type ActivityKind } from "../ActivityLog";
@@ -67,7 +67,7 @@ export function HistoryScreen({ data }: { data: AppData }) {
                           <p className="shrink-0 text-[13px] text-muted">{fmtDate(s.startedAt)}</p>
                         </div>
                         <p className="tnum mt-1 text-[14px] text-ink-2">
-                          {fmtDuration(sessionDuration(s))} · {sessionWorkingSets(s)} sets · {fmtCompact(sessionVolume(s))} {unit}
+                          {fmtDuration(sessionDuration(s))} · {sessionWorkingSets(s)} sets · {fmtCompact(sessionVolume(s, volumeCtx(data)))} {unit}
                         </p>
                         <p className="mt-1 truncate text-[13px] text-muted">{s.exercises.map((e) => getExercise(e.exerciseId, data.customExercises).name).join(" · ")}</p>
                       </button>
@@ -110,7 +110,7 @@ function SessionSheet({ data, session, onClose }: { data: AppData; session: Sess
               {[
                 ["Duration", fmtDuration(sessionDuration(session))],
                 ["Sets", String(sessionWorkingSets(session))],
-                ["Volume", `${fmtCompact(sessionVolume(session))} ${unit}`],
+                ["Volume", `${fmtCompact(sessionVolume(session, volumeCtx(data)))} ${unit}`],
               ].map(([k, v]) => (
                 <div key={k} className="rounded-2xl bg-field p-3">
                   <p className="text-[12px] text-muted">{k}</p>

@@ -1,0 +1,249 @@
+ONYX: WHAT TO FIX, WHAT TO IMPROVE, NEW IDEAS
+Codebase scan of main @ 6de7784, December 11, 2026
+=============================================================================
+
+Covered: the web app (src/), the API and ChatGPT/MCP server (server/), the
+database migrations (supabase/), the iOS Health companion (ios/), the build
+scripts and the tests.
+
+Labels used below:
+  [VERIFIED]  I confirmed it in the code.
+  [LIKELY]    The code suggests it, but I didn't reproduce it.
+  Effort: S = under a day, M = 1 to 3 days, L = a week or more.
+
+-----------------------------------------------------------------------------
+PART 1. BUGS WORTH FIXING SOON
+-----------------------------------------------------------------------------
+
+1. Signing in on a shared device mixes two people's data   [VERIFIED]  Effort S-M
+   Signing out only clears the cardio cache. All workouts, the profile and
+   health notes stay on the device. If someone else then signs in on that
+   browser, sync merges the first person's workouts and profile into the
+   second person's account. Signed out, anyone using the device can also see
+   the previous person's history.
+   Fix:
+   - Remember which account the local data belongs to.
+   - When a different account signs in, ask whether to keep this device's
+     data separate, merge it, or discard it. Never merge automatically.
+   - On sign-out, offer "Also remove my data from this device".
+
+2. Edits on two devices can silently overwrite each other   [VERIFIED]  Effort M
+   Sync merges workouts and activities item by item, but settings, program,
+   profile and notes are copied whole from whichever device changed anything
+   most recently.
+   Example: you edit your program on your laptop, then log a set on your
+   phone. The phone's copy is now "newer", so its old program wins and the
+   laptop edit is lost.
+   Fix: track a changed-at time per section (settings, program, profile,
+   exerciseNotes, recoveryChecks) and merge each section separately. Add a
+   unit test that reproduces the example.
+
+3. Picking kg during setup keeps the lb weight increments   [VERIFIED]  Effort S
+   Setup switches the unit but leaves the increments at 5 lb / 10 lb. In kg
+   that means suggestions like "+10 kg" on leg day. Settings resets them to
+   2.5 / 5 kg when you switch there, but setup doesn't.
+   Fix: in Setup's finish(), set incUpper/incLower to 2.5 / 5 when unit is kg
+   (and 5 / 10 for lb).
+
+4. Switching units in Settings misses the new profile weights   [VERIFIED]  Effort S
+   Settings converts logged sets and body weight. It does not convert
+   profile.targetWeight or profile.baselines (the recent lifts from setup),
+   so a 185 lb bench baseline becomes "185 kg".
+   Fix: convert both in Settings' convert() and add them to the unit test.
+
+5. Local storage will run out of space for heavy users   [LIKELY]  Effort M-L
+   Everything lives in one localStorage entry, plus a second backup copy.
+   - 300 detailed sessions (about a year at 6 a week) come to roughly 1 MB.
+   - The browser limit is about 5 MB and the backup doubles usage, so long-time
+     users will start getting "Saving failed" in about 2 years.
+   - Every keystroke re-serializes the whole document, which also gets slower
+     as history grows.
+   Fix:
+   - Move sessions and activities to IndexedDB, keeping a small settings
+     document in localStorage.
+   - Show storage used in Settings (storageBytes() already exists) and warn
+     at 70%.
+
+6. The sync "tombstones" list grows forever   [VERIFIED]  Effort S
+   Every deleted workout or activity leaves an id and timestamp in the synced
+   record, and nothing ever prunes them.
+   Fix: drop tombstones older than about 180 days once every device has
+   synced past them, or simply drop them after a year.
+
+7. The web app sends no security headers   [VERIFIED]  Effort S
+   vercel.json only sets caching for sw.js and the manifest. There's no
+   Content-Security-Policy, no frame-ancestors (so another site could embed
+   the app, a clickjacking risk), no X-Content-Type-Options and no
+   Referrer-Policy. The API server already sets these; the app should too.
+   Fix: add a header block in vercel.json, then test that sign-in, sync and
+   the service worker still work.
+
+8. Weekly goal counts two sessions on one day as two days   [VERIFIED]  Effort S
+   weekSummary() uses the number of sessions, not distinct days. A morning
+   and an evening session on Monday count as 2/6 toward the weekly ring.
+   doneDays is already computed for this; use its size.
+
+9. Pull-ups and other bodyweight lifts count as zero volume   [VERIFIED]  Effort S
+   Volume is weight × reps, and bodyweight lifts have no logged weight. The
+   app already stores body weight.
+   Fix: for exercises marked bodyweight, use (body weight + added weight) for
+   volume, or show "reps" volume separately. Label it clearly either way.
+
+10. Two-tab edit race   [LIKELY]  Effort S
+    If two tabs are open, the other tab's write replaces this tab's data. Any
+    edit made in this tab during the last 250 ms before its save is lost.
+    Rare, but a small fix: merge sessions by id when adopting another tab's
+    write.
+
+11. The iOS companion is source files only   [VERIFIED]  Effort M
+    There's no Xcode project, so it has never been built or run. Also, its
+    HealthKit queries ignore deletions: a workout deleted in Apple Health
+    stays in Onyx.
+    Fix: add the Xcode project and handle the deleted-objects list from the
+    anchored query.
+
+12. No automatic test runs on GitHub   [VERIFIED]  Effort S
+    There's no .github/workflows folder. The 150-odd tests run only when
+    someone runs them by hand.
+    Fix: add a free GitHub Actions workflow on every pull request that runs
+    lint, type checks, unit tests and the browser tests. A Postgres service
+    container can cover the database tests too.
+
+-----------------------------------------------------------------------------
+PART 2. IMPROVEMENTS TO WHAT ALREADY EXISTS
+-----------------------------------------------------------------------------
+
+Workout logging
+- Keep the screen awake during a workout (Screen Wake Lock API). Phones
+  dimming mid-set is a common annoyance. Effort S.
+- Plate calculator: tap a weight to see the plates per side for your bar.
+  Effort S.
+- Smarter increments: leg curls and calf raises currently get the same +10 lb
+  as squats, because increments follow the body region. Base them on load
+  class instead: heavy compound vs. isolation. Effort S.
+- Stall detection: after about 3 sessions with no progress on a lift, suggest
+  a 10% deload or a rep-range change instead of "stay at X" forever.
+  Effort S-M.
+- Per-side tracking for unilateral lifts (left/right reps). Effort M.
+- Copy a day in the program editor ("Duplicate Push A as Push B"). Effort S.
+
+Setup and profile (just shipped; natural next steps)
+- Let people edit sections of their profile one at a time instead of
+  re-running the whole flow. Effort S.
+- Rebuild the plan automatically when goals or schedule change, with a
+  "here's what changed" diff before replacing. Effort M.
+- Show the "left out because of your knee" list in the Program editor too,
+  with a one-tap "add it back". Effort S.
+- Re-check-in every 8 to 12 weeks: "Still training 4 days? Goal still fat
+  loss?" Effort S.
+
+Progress and insights
+- Body weight over time. Today there's one body weight value. A simple
+  weigh-in log with a trend line would feed the calorie estimate and the
+  goal-weight progress. Effort M.
+- Goal progress card: "Goal: 175 lb, now 182, trend −0.6 lb/week, about
+  12 weeks to go". Effort S once weigh-ins exist.
+- Weekly sets per muscle vs. a target range (10 to 20), using the existing
+  muscle map. Effort S.
+- Strength standards: show e1RM relative to body weight. Effort S.
+
+Sync and accounts
+- A visible "Last synced 2 min ago / Sync failed: tap to retry" in the
+  header, not only in Settings. Effort S.
+- "Download all my data" with server-side copies included: the account row
+  plus imported health workouts. Effort S.
+
+ChatGPT / MCP
+- Give ChatGPT read access to goals and profile (get_goals_profile):
+  goals, schedule, limitations, experience. That lets it give advice that
+  matches the plan. Keep health notes opt-in. Effort S.
+- Tools to edit and delete a strength session (today it can only add). Effort S.
+- Tools to update the program: swap an exercise, change sets/reps, with a
+  confirmation step. Effort M.
+- A weekly review prompt: "Summarize my week vs. my plan and goals." Effort S.
+
+Accessibility and polish
+- Run the design:accessibility-review audit on the main screens (contrast in
+  light mode, focus order in sheets, screen-reader labels on charts). Effort S.
+- Light-mode screenshots in tests: most tests run dark only. Effort S.
+
+-----------------------------------------------------------------------------
+PART 3. NEW IDEAS (BRAINSTORM)
+-----------------------------------------------------------------------------
+
+Higher value, fits the app's focus (a fast logger with honest numbers)
+1. Smart rest timer: rest length adapts to how hard the last set was
+   (RIR 0 → longer rest, RIR 3 → shorter). Effort S.
+2. "Today I only have 30 minutes" button: trims today's workout to its most
+   important exercises and sets. The plan generator already knows exercise
+   priority (main, secondary, accessory). Effort S.
+3. Swap for equipment that's taken: one tap shows alternatives that hit the
+   same muscles with the equipment you have. The library already lists
+   alternatives. Effort S.
+4. Injury-aware swaps mid-workout: "My knee hurts today" swaps knee-heavy
+   moves for the rest of the session only. Effort S-M.
+5. Deload weeks: every 5 to 8 weeks, or when check-ins show poor recovery,
+   offer a lighter week (fewer sets, same weights). Effort M.
+6. Training blocks: 4 to 6-week blocks with a goal (volume, strength, peak)
+   and a summary at the end showing what improved. Effort L.
+7. Warm-up generator per day: a short general warm-up plus mobility drills
+   matched to the day's muscles and the user's limitations. Effort S.
+8. Recovery-aware suggestions: combine check-ins (sleep, soreness) with
+   recent volume to say "Go as planned / Go lighter / Rest". Partly exists
+   (recovery advice); can use more signals. Effort M.
+
+Motivation without gimmicks (fits the earlier research: self-monitoring and
+goals help; badges don't)
+9.  Monthly report: workouts done, PRs, strongest lift change, body weight
+    trend, consistency. Shareable as an image. Effort M.
+10. "This time last year" card: compare a lift to 12 months ago. Effort S.
+11. Gentle reminders: a calendar file (.ics) with your training days, which
+    works on iPhone without push infrastructure. Effort S.
+
+Nutrition (light, still not a food database)
+12. Protein check-in: one tap "hit protein today?" with the target from
+    setup. Effort S.
+13. Meal-photo or text quick log through ChatGPT: "I had chicken and rice"
+    → ChatGPT estimates and logs calories/protein via MCP, clearly marked as
+    an estimate. Effort M.
+
+Integrations
+14. Write strength workouts to Apple Health through the iOS companion, so
+    the Activity rings count them. Effort M.
+15. Garmin / Google Fit / Health Connect import through the same import API
+    Apple Health uses. Effort M each.
+16. Calendar sync: put planned workouts in Google Calendar (the Google
+    Calendar connector exists). Effort M.
+
+Bigger bets (only if Onyx grows beyond personal use)
+17. Coach mode: a coach sees a client's log (read-only) through a share
+    link with expiry. Effort L.
+18. Apple Watch logging via the companion app. Effort L. Native app needed.
+19. Form check notes: attach a short video to a set, stored privately in
+    Supabase Storage (free tier is 1 GB). Effort L.
+
+-----------------------------------------------------------------------------
+SUGGESTED ORDER
+-----------------------------------------------------------------------------
+Week 1 (quick, high value): DONE (December 11, 2026)
+- Bug 3 (kg increments) and bug 4 (unit conversion of the profile)
+- Bug 8 (weekly count) and bug 9 (bodyweight volume)
+- Security headers (bug 7)
+- GitHub Actions tests (bug 12)
+- Screen wake lock and plate calculator
+
+Week 2 (data safety):
+- Bug 1 (shared-device sign-in)
+- Bug 2 (per-section sync merge)
+- Tombstone pruning (bug 6)
+
+Week 3 (growth):
+- Body weight log and goal progress card
+- Give ChatGPT access to goals and profile
+- "Only 30 minutes" and smart rest timer
+
+Later:
+- IndexedDB storage (bug 5): needed within about a year
+- Deload/blocks, the iOS build and Apple Health write-back
+
+Nothing in this list needs a paid service.

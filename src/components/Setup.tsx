@@ -4,6 +4,7 @@ import { ArrowLeft, Check, Dumbbell } from "lucide-react";
 import { useMemo, useState } from "react";
 import { ALL_EQUIPMENT, EQUIPMENT_LABEL, getExercise, HOME_EQUIPMENT } from "@/lib/exercises";
 import { DEFAULT_DAYS, estimateCalories, programFromProfile } from "@/lib/plan";
+import { defaultIncrements } from "@/lib/storage";
 import { store } from "@/lib/store";
 import { syncConfigured, useSync } from "@/lib/sync";
 import { estimateMinutes } from "@/lib/training";
@@ -112,7 +113,8 @@ export function SetupFlow({ data, mode, onExit }: { data: AppData; mode: "new" |
       (x) => ({
         ...x,
         profile: { ...p, daysPerWeek: p.trainingDays.length, completedAt: now, skippedAt: null },
-        settings: { ...x.settings, ...settingsAfter },
+        // A unit change also resets the load increments (5/10 lb ↔ 2.5/5 kg), as Settings does.
+        settings: { ...x.settings, ...settingsAfter, ...(d.unit !== x.settings.unit ? { ...defaultIncrements(d.unit), barWeight: null } : {}) },
         program: d.replaceProgram ? plan : x.program,
       }),
       true,

@@ -5,7 +5,7 @@ import { useRef, useState, useSyncExternalStore } from "react";
 import { ALL_EQUIPMENT, EQUIPMENT_LABEL, getExercise, HOME_EQUIPMENT } from "@/lib/exercises";
 import { activitiesCsv, workoutsCsv } from "@/lib/export";
 import { beep, canVibrate, unlockAudio, vibratePattern } from "@/lib/feedback";
-import { defaultData, migrate, DataError, storageBytes } from "@/lib/storage";
+import { convertUnits, defaultData, migrate, DataError, storageBytes } from "@/lib/storage";
 import { store, updateProgram, updateSettings } from "@/lib/store";
 import type { AppData, Equipment, GymProfile, Settings } from "@/lib/types";
 import { dateKey, download, fmtNum, fmtRest } from "@/lib/utils";
@@ -23,15 +23,6 @@ function useIsStandalone() {
   );
 }
 
-function convert(d: AppData, factor: number, unit: Settings["unit"]): AppData {
-  const step = unit === "kg" ? 0.5 : 1;
-  const r = (w: number | null) => (w === null ? null : Math.round((w * factor) / step) * step);
-  const sessions = d.sessions.map((s) => ({ ...s, exercises: s.exercises.map((e) => ({ ...e, sets: e.sets.map((x) => ({ ...x, weight: r(x.weight) })) })) }));
-  const active = d.active ? { ...d.active, exercises: d.active.exercises.map((e) => ({ ...e, sets: e.sets.map((x) => ({ ...x, weight: r(x.weight) })) })) } : null;
-  const bw = d.settings.bodyweight === null ? null : Math.round(d.settings.bodyweight * factor * 10) / 10;
-  const inc = unit === "kg" ? { incUpper: 2.5, incLower: 5 } : { incUpper: 5, incLower: 10 };
-  return { ...d, sessions, active, settings: { ...d.settings, unit, bodyweight: bw, ...inc } };
-}
 
 const GOAL_LABEL: Record<string, string> = { muscle: "Build muscle", strength: "Get stronger", fat_loss: "Lose fat", endurance: "Endurance", health: "General health" };
 
@@ -255,6 +246,12 @@ export function SettingsScreen({ data }: { data: AppData }) {
           <Toggle checked={s.autoRest} onChange={(v) => updateSettings({ autoRest: v })} label="Auto-start after working sets" />
           <Toggle checked={s.sound} onChange={(v) => updateSettings({ sound: v })} label="Sound when rest ends" />
           <Toggle
+            checked={s.keepAwake}
+            onChange={(v) => updateSettings({ keepAwake: v })}
+            label="Keep screen on during workouts"
+            description="Stops the phone from dimming between sets. Uses a little more battery."
+          />
+          <Toggle
             checked={s.vibration}
             onChange={(v) => updateSettings({ vibration: v })}
             label="Vibration & haptics"
@@ -378,7 +375,7 @@ export function SettingsScreen({ data }: { data: AppData }) {
         onCancel={() => setUnitChange(null)}
         onConfirm={() => {
           const u = unitChange!;
-          store.update((d) => convert(d, u === "kg" ? 0.45359237 : 1 / 0.45359237, u), true);
+          store.update((d) => convertUnits(d, u === "kg" ? 0.45359237 : 1 / 0.45359237, u), true);
           setUnitChange(null);
           toast(`Weights converted to ${u}`);
         }}

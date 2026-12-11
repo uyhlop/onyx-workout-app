@@ -5,6 +5,7 @@ import {
   ArrowLeftRight,
   ArrowUp,
   Check,
+  Disc,
   Ellipsis,
   Info,
   Link2,
@@ -20,7 +21,9 @@ import { memo, useEffect, useMemo, useState } from "react";
 import * as A from "@/lib/actions";
 import { getExercise } from "@/lib/exercises";
 import { haptic } from "@/lib/feedback";
-import { store } from "@/lib/store";
+import { BARS, platesPerSide } from "@/lib/plates";
+import { store, updateSettings } from "@/lib/store";
+import { useWakeLock } from "@/lib/wakeLock";
 import { skipRest } from "@/lib/timer";
 import {
   fmtSeconds,
@@ -30,6 +33,7 @@ import {
   sessionPRs,
   sessionProgress,
   sessionVolume,
+  volumeCtx,
   sessionWorkingSets,
   setSeconds,
   supersetLabels,
@@ -563,6 +567,7 @@ function ExerciseMenu({
               <Unlink size={20} className="text-ink-2" /> Remove from superset
             </button>
           )}
+          {ex.equipment.includes("barbell") && <PlateCalculator data={data} e={e} />}
           <div className="my-2 rounded-2xl bg-field p-3">
             <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-2 text-[15px]">
@@ -654,6 +659,49 @@ function useTick(ms = 1000) {
   return now;
 }
 
+/** Plates per side for a barbell weight; defaults to today's heaviest working set. */
+function PlateCalculator({ data, e }: { data: AppData; e: SessionExercise }) {
+  const unit = data.settings.unit;
+  const bar = data.settings.barWeight ?? BARS[unit][0];
+  const top = Math.max(0, ...e.sets.filter((x) => x.kind === "working").map((x) => x.weight ?? 0));
+  const [text, setText] = useState(top ? String(top) : "");
+  const total = Number(text);
+  const load = text && total > 0 ? platesPerSide(total, bar, unit) : null;
+  return (
+    <div className="my-2 rounded-2xl bg-field p-3" data-testid="plate-calculator">
+      <p className="flex items-center gap-2 text-[15px]">
+        <Disc size={18} className="text-ink-2" /> Plates
+      </p>
+      <div className="mt-2 flex items-end gap-2">
+        <Field label={`Total (${unit})`}>
+          <input className={cx(inputCls, "w-28")} inputMode="decimal" value={text} onChange={(ev) => setText(ev.target.value.replace(/[^0-9.]/g, ""))} />
+        </Field>
+        <Segmented
+          label="Bar weight"
+          className="flex-1"
+          options={BARS[unit].map((b) => ({ value: String(b), label: `${b} bar` }))}
+          value={String(bar)}
+          onChange={(v) => updateSettings({ barWeight: Number(v) })}
+        />
+      </div>
+      {load && (
+        <p className="tnum mt-2 text-[15px]" aria-live="polite" data-testid="plate-result">
+          {total < bar ? (
+            `Less than the ${bar} ${unit} bar.`
+          ) : load.perSide.length === 0 ? (
+            "Just the bar."
+          ) : (
+            <>
+              Each side: <span className="font-semibold">{load.perSide.join(" + ")}</span>
+              {load.remainder > 0 && <span className="text-muted"> (makes {load.achieved} {unit}, {load.remainder} short)</span>}
+            </>
+          )}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function WorkoutView({ data, session, onFinished }: { data: AppData; session: Session; onFinished: (r: { s: Session; prs: PRHit[] }) => void }) {
   const now = useTick();
   const { total, done } = sessionProgress(session);
@@ -661,6 +709,7 @@ export function WorkoutView({ data, session, onFinished }: { data: AppData; sess
   const [discardOpen, setDiscardOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const groups = useMemo(() => supersetLabels(session), [session]);
+  useWakeLock(data.settings.keepAwake);
 
   const finish = () => {
     setFinishOpen(false);
@@ -797,7 +846,7 @@ export function SummarySheet({ data, summary, onClose }: { data: AppData; summar
             {[
               ["Duration", fmtDuration((s.endedAt ?? s.startedAt) - s.startedAt)],
               ["Sets", String(sessionWorkingSets(s))],
-              ["Volume", `${fmtCompact(sessionVolume(s))} ${unit}`],
+              ["Volume", `${fmtCompact(sessionVolume(s, volumeCtx(data)))} ${unit}`],
             ].map(([k, v]) => (
               <div key={k} className="rounded-2xl bg-field p-3">
                 <p className="text-[12px] text-muted">{k}</p>
