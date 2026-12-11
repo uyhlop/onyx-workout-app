@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, setupDone, test } from "./fixtures";
 
 // Email-link landing pages. No real Supabase calls: every request to Supabase is
 // blocked, so these exercise only the client-side handling.
@@ -32,6 +32,7 @@ test("confirmation opened in a different browser (no PKCE verifier) tells the us
 
 test("sign-up sheet: validation and forgot-password mode", async ({ page, errors }) => {
   void errors;
+  await setupDone(page);
   await page.goto("/#settings");
   await page.getByRole("button", { name: "Sign in or create account" }).click();
   await page.getByRole("radio", { name: "Create account" }).click();

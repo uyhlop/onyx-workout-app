@@ -1,6 +1,6 @@
 import { ALL_EQUIPMENT } from "./exercises";
 import { defaultProgram } from "./program";
-import { SCHEMA_VERSION, type AppData, type Settings } from "./types";
+import { SCHEMA_VERSION, type AppData, type Profile, type Settings } from "./types";
 
 export const STORAGE_KEY = "bo-ppl:data";
 /** Previous good copy, rotated on every successful save, for crash recovery. */
@@ -29,11 +29,36 @@ export function defaultSettings(): Settings {
   };
 }
 
+export function defaultProfile(): Profile {
+  return {
+    completedAt: null,
+    skippedAt: null,
+    name: null,
+    goals: [],
+    targetWeight: null,
+    sex: null,
+    birthYear: null,
+    heightCm: null,
+    dailyActivity: null,
+    limitations: [],
+    limitationNotes: "",
+    experience: null,
+    recentDaysPerWeek: null,
+    recentCardio: null,
+    baselines: {},
+    daysPerWeek: 6,
+    trainingDays: [0, 1, 2, 3, 4, 5],
+    sessionMinutes: 60,
+    cardioPerWeek: 0,
+  };
+}
+
 export function defaultData(): AppData {
   return {
     schemaVersion: SCHEMA_VERSION,
     createdAt: Date.now(),
     settings: defaultSettings(),
+    profile: defaultProfile(),
     program: defaultProgram(),
     customExercises: [],
     sessions: [],
@@ -89,6 +114,7 @@ export function migrate(raw: unknown): AppData {
     ...(doc as Partial<AppData>),
     schemaVersion: SCHEMA_VERSION,
     settings,
+    profile: { ...base.profile, ...((doc.profile as Partial<Profile>) ?? {}) },
     program,
     sessions,
     customExercises: Array.isArray(doc.customExercises) ? (doc.customExercises as AppData["customExercises"]) : [],

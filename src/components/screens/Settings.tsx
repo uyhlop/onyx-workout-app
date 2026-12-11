@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, ChevronRight, Download, FileJson, Info, Link2, Share, Upload, Volume2 } from "lucide-react";
+import { Bell, ChevronRight, Download, FileJson, Info, Link2, Share, Target, Upload, Volume2 } from "lucide-react";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { ALL_EQUIPMENT, EQUIPMENT_LABEL, getExercise, HOME_EQUIPMENT } from "@/lib/exercises";
 import { activitiesCsv, workoutsCsv } from "@/lib/export";
@@ -11,7 +11,7 @@ import type { AppData, Equipment, GymProfile, Settings } from "@/lib/types";
 import { dateKey, download, fmtNum, fmtRest } from "@/lib/utils";
 import { syncConfigured } from "@/lib/sync";
 import { AccountCard } from "../Account";
-import { navigate } from "../App";
+import { navigate, openSetup } from "../App";
 import { Button, Card, Chip, Confirm, Field, inputCls, ScreenHeader, SectionTitle, Segmented, Stepper, toast, Toggle } from "../ui";
 
 const noop = () => () => {};
@@ -31,6 +31,15 @@ function convert(d: AppData, factor: number, unit: Settings["unit"]): AppData {
   const bw = d.settings.bodyweight === null ? null : Math.round(d.settings.bodyweight * factor * 10) / 10;
   const inc = unit === "kg" ? { incUpper: 2.5, incLower: 5 } : { incUpper: 5, incLower: 10 };
   return { ...d, sessions, active, settings: { ...d.settings, unit, bodyweight: bw, ...inc } };
+}
+
+const GOAL_LABEL: Record<string, string> = { muscle: "Build muscle", strength: "Get stronger", fat_loss: "Lose fat", endurance: "Endurance", health: "General health" };
+
+function profileSummary(d: AppData): string {
+  const p = d.profile;
+  if (!p.completedAt) return "Goals, health info, schedule and a plan built for you";
+  const parts = [p.goals.map((g) => GOAL_LABEL[g]).join(", "), `${p.trainingDays.length} days a week`, `${p.sessionMinutes} min`];
+  return parts.filter(Boolean).join(" · ");
 }
 
 export function SettingsScreen({ data }: { data: AppData }) {
@@ -93,6 +102,23 @@ export function SettingsScreen({ data }: { data: AppData }) {
     <div>
       <ScreenHeader title="Settings" />
       <div className="px-4">
+        <SectionTitle>Goals &amp; profile</SectionTitle>
+        <a
+          href="#setup"
+          onClick={(e) => {
+            e.preventDefault();
+            openSetup("settings");
+          }}
+          className="flex min-h-14 items-center gap-3 rounded-3xl border border-line/60 bg-card px-4 py-3 text-[16px] font-semibold active:scale-[0.99]"
+          data-testid="open-setup"
+        >
+          <Target size={20} className="text-ink-2" aria-hidden="true" />
+          <span className="min-w-0 flex-1">
+            {data.profile.completedAt ? "Goals, health info & schedule" : "Set up your goals & plan"}
+            <span className="block text-[13px] font-normal text-muted">{profileSummary(data)}</span>
+          </span>
+          <ChevronRight size={18} className="text-muted" aria-hidden="true" />
+        </a>
         {syncConfigured && (
           <>
             <SectionTitle>Account</SectionTitle>

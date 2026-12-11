@@ -83,8 +83,8 @@ export function AccountCard() {
 
 type Mode = "in" | "up" | "forgot";
 
-function AuthSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [mode, setMode] = useState<Mode>("in");
+export function AuthSheet({ open, onClose, initialMode = "in" }: { open: boolean; onClose: () => void; initialMode?: Mode }) {
+  const [mode, setMode] = useState<Mode>(initialMode);
   const [email, setEmail] = useState("");
   const [pw, setPw] = useState("");
   const [busy, setBusy] = useState(false);

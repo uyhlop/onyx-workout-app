@@ -1,4 +1,5 @@
 import { getExercise } from "./exercises";
+import { startingWeight } from "./plan";
 import { reducedSets } from "./program";
 import type { AppData, ExerciseDef, ProgramDay, ProgramExercise, Session, SessionExercise, SetEntry, Settings, Tracking } from "./types";
 import { addDays, roundTo, startOfDay, startOfWeek, uid, weekdayIndex } from "./utils";
@@ -92,10 +93,12 @@ export function buildSessionExercise(pe: ProgramExercise, data: AppData, reduced
   const prev = lastPerformance(data.sessions, pe.exerciseId);
   const prevWorking = prev?.ex.sets.filter((s) => s.done && s.kind === "working") ?? [];
   const targetSets = reduced ? reducedSets(pe.sets) : pe.sets;
+  // Never done here before: start from a recent set the user told us about during setup.
+  const firstTime = prev ? null : startingWeight(data.profile?.baselines?.[pe.exerciseId], pe.repMax, weightStep(data.settings));
   const working: SetEntry[] = Array.from({ length: targetSets }, (_, i) => ({
     id: uid(),
     kind: "working",
-    weight: prevWorking[i]?.weight ?? prevWorking[prevWorking.length - 1]?.weight ?? null,
+    weight: prevWorking[i]?.weight ?? prevWorking[prevWorking.length - 1]?.weight ?? firstTime,
     reps: null,
     rir: null,
     done: false,
@@ -163,7 +166,13 @@ export function recommend(data: AppData, exerciseId: string, repMax: number, tar
   const ex = getExercise(exerciseId, data.customExercises);
   // Weight/rep progression only makes sense for rep-based sets.
   if (trackingOf(ex) !== "reps") return null;
-  if (!prev) return { kind: "first", from: null, to: null, message: "First time: pick a weight you could lift for 2–3 more reps than the top of the range." };
+  if (!prev) {
+    const b = data.profile?.baselines?.[exerciseId];
+    const start = startingWeight(b, repMax, weightStep(data.settings));
+    if (b && start)
+      return { kind: "first", from: null, to: start, message: `From your ${b.weight} ${data.settings.unit} × ${b.reps}: start around ${start} ${data.settings.unit} and adjust so 2–3 reps are left at the top of the range.` };
+    return { kind: "first", from: null, to: null, message: "First time: pick a weight you could lift for 2–3 more reps than the top of the range." };
+  }
   const working = prev.ex.sets.filter((s) => s.done && s.kind === "working");
   if (working.length === 0) return null;
   const weights = working.map((s) => s.weight ?? 0);

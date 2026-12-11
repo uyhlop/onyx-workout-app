@@ -237,10 +237,47 @@ export interface Settings {
   effort: "rir" | "rpe";
 }
 
+export type Goal = "muscle" | "strength" | "fat_loss" | "endurance" | "health";
+export type Experience = "new" | "beginner" | "intermediate" | "advanced";
+export type Limitation = "shoulder" | "lower_back" | "knee" | "hip" | "wrist_elbow" | "neck";
+export type DailyActivity = "sedentary" | "light" | "active" | "very_active";
+
+/**
+ * What the user told us during setup. Everything is optional except the schedule;
+ * unknown values stay null (never guessed). Weights use settings.unit.
+ */
+export interface Profile {
+  /** Set when setup was finished (or skipped). Null: setup hasn't happened yet. */
+  completedAt: number | null;
+  skippedAt: number | null;
+  name: string | null;
+  /** First entry is the main goal. */
+  goals: Goal[];
+  targetWeight: number | null;
+  sex: "female" | "male" | "other" | null;
+  birthYear: number | null;
+  heightCm: number | null;
+  dailyActivity: DailyActivity | null;
+  limitations: Limitation[];
+  limitationNotes: string;
+  experience: Experience | null;
+  /** Workouts per week over the last few months, before Onyx. */
+  recentDaysPerWeek: number | null;
+  recentCardio: "none" | "some" | "regular" | null;
+  /** Recent best sets the user knows, keyed by exercise id; used for first-time weight suggestions. */
+  baselines: Record<string, { weight: number; reps: number }>;
+  daysPerWeek: number;
+  /** 0 = Monday … 6 = Sunday */
+  trainingDays: number[];
+  sessionMinutes: number;
+  cardioPerWeek: number;
+}
+
 export interface AppData {
   schemaVersion: number;
   createdAt: number;
   settings: Settings;
+  profile: Profile;
   program: Program;
   customExercises: ExerciseDef[];
   sessions: Session[];
