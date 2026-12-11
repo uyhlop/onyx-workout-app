@@ -291,3 +291,47 @@ export function buildSession(input: StrengthInput, doc: AppDoc, sessionId: strin
     notes: input.notes ?? "",
   };
 }
+
+/** Local calendar date (YYYY-MM-DD) of the Monday starting the week that contains `ms` in `tz`. */
+export function weekStartIn(ms: number, tz: string): string {
+  let local: string;
+  try {
+    local = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(ms);
+  } catch {
+    local = new Date(ms).toISOString().slice(0, 10);
+  }
+  const d = new Date(`${local}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - weekdayIn(ms, tz));
+  return d.toISOString().slice(0, 10);
+}
+
+type Week = { week_start: string; workouts: number; strength_sessions: number; cardio_sessions: number; cardio_minutes: number; running_miles: number; energy_kcal: number | null; sessions_without_energy: number };
+
+/**
+ * Adds what was logged in the Onyx app (strength sessions, cardio entries) to the weekly
+ * summary built from imported workouts, so both kinds of training are counted.
+ */
+export function addAppToWeeks(weeks: Week[], doc: AppDoc | null, tz: string): Week[] {
+  if (!doc) return weeks;
+  const byStart = new Map(weeks.map((w) => [String(w.week_start).slice(0, 10), w]));
+  for (const s of doc.sessions ?? []) {
+    const w = typeof s.startedAt === "number" ? byStart.get(weekStartIn(s.startedAt, tz)) : undefined;
+    if (!w) continue;
+    w.workouts += 1;
+    w.strength_sessions += 1;
+    w.sessions_without_energy += 1; // the app doesn't record energy for strength sessions
+  }
+  for (const a of doc.activities ?? []) {
+    if (a.kind !== "cardio" || typeof a.at !== "number") continue;
+    const w = byStart.get(weekStartIn(a.at, tz));
+    if (!w) continue;
+    w.workouts += 1;
+    w.cardio_sessions += 1;
+    if (typeof a.minutes === "number") w.cardio_minutes = r1(Number(w.cardio_minutes) + a.minutes);
+    const d = typeof a.distance === "number" ? (a.distanceUnit === "km" ? a.distance / 1.609344 : a.distance) : null;
+    if (d !== null && a.type === "running") w.running_miles = Math.round((Number(w.running_miles) + d) * 100) / 100;
+    if (typeof a.calories === "number") w.energy_kcal = Math.round(Number(w.energy_kcal ?? 0) + a.calories);
+    else w.sessions_without_energy += 1;
+  }
+  return weeks;
+}
