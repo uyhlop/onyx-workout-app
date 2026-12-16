@@ -10,30 +10,72 @@ import type { CardioRecord } from "@/lib/cardio";
 import type { Activity, AppData, Session } from "@/lib/types";
 import { fmtDistance, fmtElevation, type DistanceUnit } from "@/lib/units";
 import { useCardio } from "@/lib/useCardio";
-import { cx, fmtCompact, fmtDate, fmtDuration, fmtNum, fmtWeight } from "@/lib/utils";
+import { cx, fmtCompact, fmtDate, fmtDuration, fmtNum, fmtTime, fmtWeight } from "@/lib/utils";
 import { ActivitySheet, type ActivityKind } from "../ActivityLog";
 import { CardioDetailSheet, CardioRow, distanceUnitOf, fmtClock } from "../CardioDetail";
 import { SessionEditor } from "../SessionEditor";
 import { MEAL_LABEL } from "../Calories";
 import { Button, Card, Chip, Confirm, Empty, ScreenHeader, Segmented, Sheet, toast } from "../ui";
 
+const MONTH: Intl.DateTimeFormatOptions = { month: "long", year: "numeric" };
+const WORKOUT_PAGE = 30;
+
+/** Finished workouts by month, newest first; older months render on request. */
+function WorkoutList({ data, sessions, onOpen }: { data: AppData; sessions: Session[]; onOpen: (id: string) => void }) {
+  const [limit, setLimit] = useState(WORKOUT_PAGE);
+  const unit = data.settings.unit;
+  const { customExercises } = data;
+  const ctx = useMemo(() => volumeCtx(data), [data]);
+  const groups = useMemo(() => {
+    const m = new Map<string, Session[]>();
+    for (const s of sessions.slice(0, limit)) {
+      const k = fmtDate(s.startedAt, MONTH);
+      const list = m.get(k);
+      if (list) list.push(s);
+      else m.set(k, [s]);
+    }
+    return [...m.entries()];
+  }, [sessions, limit]);
+  return (
+    <>
+      {groups.map(([month, list]) => (
+        <section key={month} className="mt-6">
+          <h2 className="mb-2 px-1 text-[13px] font-semibold uppercase tracking-[0.08em] text-muted">{month}</h2>
+          <ul className="space-y-2">
+            {list.map((s) => (
+              <li key={s.id}>
+                <button type="button" onClick={() => onOpen(s.id)} className="w-full rounded-3xl border border-line/60 bg-card p-4 text-left active:scale-[0.99]" data-testid="history-item">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <p className="truncate text-[17px] font-bold">{s.dayName}</p>
+                    <p className="shrink-0 text-[13px] text-muted">{fmtDate(s.startedAt)}</p>
+                  </div>
+                  <p className="tnum mt-1 text-[14px] text-ink-2">
+                    {fmtDuration(sessionDuration(s))} · {sessionWorkingSets(s)} sets · {fmtCompact(sessionVolume(s, ctx))} {unit}
+                  </p>
+                  <p className="mt-1 truncate text-[13px] text-muted">{s.exercises.map((e) => getExercise(e.exerciseId, customExercises).name).join(" · ")}</p>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      {sessions.length > limit && (
+        <Button variant="secondary" className="mt-4 w-full" onClick={() => setLimit((l) => l + WORKOUT_PAGE * 2)}>
+          Show more ({fmtNum(sessions.length - limit)} older)
+        </Button>
+      )}
+    </>
+  );
+}
+
 export function HistoryScreen({ data }: { data: AppData }) {
   const [view, setView] = useState<"workouts" | "activity">("workouts");
   const [open, setOpen] = useState<string | null>(null);
   const [log, setLog] = useState<ActivityKind | null>(null);
   const sessions = useMemo(() => [...data.sessions].sort((a, b) => b.startedAt - a.startedAt), [data.sessions]);
-  const groups = useMemo(() => {
-    const m = new Map<string, Session[]>();
-    for (const s of sessions) {
-      const k = new Date(s.startedAt).toLocaleDateString(undefined, { month: "long", year: "numeric" });
-      m.set(k, [...(m.get(k) ?? []), s]);
-    }
-    return [...m.entries()];
-  }, [sessions]);
   const session = sessions.find((s) => s.id === open) ?? null;
   const cardio = useCardio(data);
   const activityCount = cardio.all.length + data.activities.filter((a) => a.kind !== "cardio").length;
-  const unit = data.settings.unit;
 
   return (
     <div>
@@ -61,27 +103,7 @@ export function HistoryScreen({ data }: { data: AppData }) {
               Finished workouts appear here with every set you logged.
             </Empty>
           ) : (
-            groups.map(([month, list]) => (
-              <section key={month} className="mt-6">
-                <h2 className="mb-2 px-1 text-[13px] font-semibold uppercase tracking-[0.08em] text-muted">{month}</h2>
-                <ul className="space-y-2">
-                  {list.map((s) => (
-                    <li key={s.id}>
-                      <button type="button" onClick={() => setOpen(s.id)} className="w-full rounded-3xl border border-line/60 bg-card p-4 text-left active:scale-[0.99]" data-testid="history-item">
-                        <div className="flex items-baseline justify-between gap-3">
-                          <p className="truncate text-[17px] font-bold">{s.dayName}</p>
-                          <p className="shrink-0 text-[13px] text-muted">{fmtDate(s.startedAt)}</p>
-                        </div>
-                        <p className="tnum mt-1 text-[14px] text-ink-2">
-                          {fmtDuration(sessionDuration(s))} · {sessionWorkingSets(s)} sets · {fmtCompact(sessionVolume(s, volumeCtx(data)))} {unit}
-                        </p>
-                        <p className="mt-1 truncate text-[13px] text-muted">{s.exercises.map((e) => getExercise(e.exerciseId, data.customExercises).name).join(" · ")}</p>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))
+            <WorkoutList data={data} sessions={sessions} onOpen={setOpen} />
           ))}
         {view === "activity" && <ActivityList data={data} cardio={cardio} />}
       </div>
@@ -109,7 +131,7 @@ function SessionSheet({ data, session, onClose }: { data: AppData; session: Sess
           <div className="pb-4" data-testid="session-detail">
             <p className="text-[14px] text-muted">
               {fmtDate(session.startedAt, { weekday: "long", month: "long", day: "numeric", year: "numeric" })} ·{" "}
-              {new Date(session.startedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
+              {fmtTime(session.startedAt)}
               {session.reducedVolume && " · reduced volume"}
             </p>
             <div className="mt-3 grid grid-cols-3 gap-2">
@@ -260,7 +282,7 @@ function ActivityList({ data, cardio }: { data: AppData; cardio: ReturnType<type
     for (const it of shown) {
       const d = new Date(it.t);
       const k = `${d.getFullYear()}-${d.getMonth()}`;
-      if (!m.has(k)) m.set(k, { label: d.toLocaleDateString(undefined, { month: "long", year: "numeric" }), rows: [], total: [] });
+      if (!m.has(k)) m.set(k, { label: fmtDate(d.getTime(), MONTH), rows: [], total: [] });
       m.get(k)!.rows.push(it);
     }
     // Month totals cover every matching activity in that month, not just the rows shown so far.
@@ -274,7 +296,7 @@ function ActivityList({ data, cardio }: { data: AppData; cardio: ReturnType<type
 
   return (
     <>
-      {state === "loading" && <p className="mt-3 text-[13px] text-ink-2" aria-live="polite">Loading imported workouts…</p>}
+      {state === "loading" && !imported && <p className="mt-3 text-[13px] text-ink-2" aria-live="polite">Loading imported workouts…</p>}
       {state === "error" && <p className="mt-3 text-[13px] text-ink-2" aria-live="polite">{imported ? "Couldn't refresh imported workouts." : "Couldn't load imported workouts. Showing activities on this device."}</p>}
       {counts.all > 0 && (
         <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1" role="group" aria-label="Activity type">

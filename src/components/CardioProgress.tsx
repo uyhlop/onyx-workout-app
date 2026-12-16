@@ -58,7 +58,7 @@ export function CardioProgress({ data }: { data: AppData }) {
       {email && (
         <div className="mt-1 flex items-center justify-between gap-2 text-[13px] text-ink-2" aria-live="polite">
           <span>
-            {state === "loading" ? "Loading imported workouts…"
+            {state === "loading" && !remote ? "Loading imported workouts…"
               : state === "error" ? remote ? "Couldn't refresh. Showing the last successful load." : "Couldn't load imports. Showing local workouts only."
               : remote && countLabel(remote.records.length, "imported workout")}
           </span>

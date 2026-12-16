@@ -165,6 +165,7 @@ export function saveData(data: AppData): SaveResult {
   try {
     const json = JSON.stringify(data);
     const prev = window.localStorage.getItem(STORAGE_KEY);
+    if (prev === json) return { ok: true };
     window.localStorage.setItem(STORAGE_KEY, json);
     if (prev && prev !== json) {
       try {

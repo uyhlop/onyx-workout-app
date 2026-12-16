@@ -1,3 +1,4 @@
+import { fmtNum } from "./utils";
 /**
  * One place for distance units. Metres are canonical internally; values are
  * converted only for display. Weight units stay in settings.unit (lb/kg).
@@ -21,7 +22,7 @@ export function fromMetres(m: number, u: DistanceUnit): number {
 export function fmtDistance(m: number | null | undefined, u: DistanceUnit, digits = 2): string {
   if (m == null) return "—";
   const v = fromMetres(m, u);
-  return `${v.toLocaleString(undefined, { maximumFractionDigits: v >= 100 ? 0 : digits })} ${u}`;
+  return `${fmtNum(v, v >= 100 ? 0 : digits)} ${u}`;
 }
 
 /** Seconds per mile/km from metres + seconds; null when either is missing or implausible. */
@@ -45,5 +46,5 @@ export function fmtPace(sec: number | null | undefined, u: DistanceUnit): string
 
 export function fmtElevation(m: number | null | undefined, u: DistanceUnit): string {
   if (m == null) return "—";
-  return u === "mi" ? `${Math.round(m * FT_PER_M).toLocaleString()} ft` : `${Math.round(m).toLocaleString()} m`;
+  return u === "mi" ? `${fmtNum(Math.round(m * FT_PER_M))} ft` : `${fmtNum(Math.round(m))} m`;
 }
