@@ -3,6 +3,8 @@ import { expect, noHorizontalOverflow, openApp, tab, test } from "./fixtures";
 
 // Synthetic data only: a signed-in session whose imported workouts come from an intercepted API.
 async function signedInWithImports(page: Page) {
+  // "stall" leaves the workout requests unanswered, like a dead connection.
+  const net = { stall: false };
   await page.routeWebSocket(/supabase\.co/, () => {});
   await page.addInitScript(() => {
     localStorage.setItem("bo-ppl:auth", JSON.stringify({
@@ -27,6 +29,7 @@ async function signedInWithImports(page: Page) {
   ];
   await page.route(/supabase\.co/, (route) => {
     const { pathname, searchParams } = new URL(route.request().url());
+    if (net.stall && pathname !== "/auth/v1/logout") return;
     if (pathname === "/rest/v1/workouts") {
       const offset = Number(searchParams.get("offset")) || 0;
       const rows = workouts.slice(offset);
@@ -34,6 +37,7 @@ async function signedInWithImports(page: Page) {
     }
     return route.fulfill({ json: [] });
   });
+  return net;
 }
 
 test("history lists imported and logged workouts by month, filters them and opens details", async ({ page, errors }) => {
@@ -97,14 +101,13 @@ test("history lists imported and logged workouts by month, filters them and open
 
 test("imported workouts reopen instantly from the saved copy, which sign-out clears", async ({ page, errors }) => {
   void errors;
-  await signedInWithImports(page);
+  const net = await signedInWithImports(page);
   await openApp(page, undefined, "#history");
   await page.getByRole("radio", { name: /Activity \(5\)/ }).click();
   await expect(page.getByTestId("cardio-row").filter({ hasText: "Saturday long run" })).toBeVisible();
 
   // The account never answers this time: the saved copy is shown anyway.
-  await page.unroute(/supabase\.co/);
-  await page.route(/supabase\.co/, () => {});
+  net.stall = true;
   await page.reload();
   await page.getByRole("radio", { name: /Activity \(5\)/ }).click();
   await expect(page.getByTestId("cardio-row").filter({ hasText: "Saturday long run" })).toBeVisible();
@@ -119,8 +122,7 @@ test("imported workouts reopen instantly from the saved copy, which sign-out cle
     };
   }));
   expect(await saved()).toBe(1);
-  await page.unroute(/supabase\.co/);
-  await page.route(/supabase\.co/, (route) => route.fulfill({ json: [] }));
+  net.stall = false;
   await tab(page, "Settings");
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect.poll(saved).toBe(0);
