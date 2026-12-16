@@ -13,26 +13,57 @@ const CARDIO_TYPES = ["running", "treadmill_running", "walking", "cycling", "sta
 
 export interface ImportedCardio {
   records: CardioRecord[];
-  vo2max: { date: string; value: number }[];
+  vo2max: { start: number; value: number }[];
 }
 
-export async function loadImportedCardio(email: string, days = 365): Promise<ImportedCardio> {
+// PostgREST caps individual responses. Count once and advance by the actual
+// page length so a project with a smaller row limit still returns all years.
+async function readPages<T>(read: (from: number, to: number) => PromiseLike<{
+  data: T[] | null;
+  error: { message: string } | null;
+  count: number | null;
+}>): Promise<T[]> {
+  const rows: T[] = [];
+  const size = 1000;
+  let total: number | null = null;
+  do {
+    const { data, error, count } = await read(rows.length, rows.length + size - 1);
+    if (error) throw new Error(error.message);
+    if (!data?.length) break;
+    total ??= count;
+    rows.push(...data);
+    if (total === null && data.length < size) break;
+  } while (total === null || rows.length < total);
+  return rows;
+}
+
+export async function loadImportedCardio(email: string, signal: AbortSignal): Promise<ImportedCardio> {
   const c = await getClient();
-  const since = new Date(Date.now() - days * 86400e3).toISOString();
-  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  const [rows, prog] = await Promise.all([
-    c
-      .from("workouts")
-      .select("id,source,workout_type,started_at,active_duration_s,distance_mi,avg_hr,max_hr,elevation_gain_ft,details")
-      .in("workout_type", CARDIO_TYPES)
-      .gte("started_at", since)
-      .order("started_at", { ascending: false })
-      .limit(1000),
-    c.rpc("my_cardio_progress", { p_days: days, p_tz: tz }),
+  const [rows, readings] = await Promise.all([
+    readPages<ImportedWorkout>((from, to) =>
+      c.from("workouts")
+        .select("id,source,source_name,workout_type,started_at,active_duration_s,distance_mi,avg_hr,max_hr,elevation_gain_ft,details", { count: from === 0 ? "exact" : undefined })
+        .in("workout_type", CARDIO_TYPES)
+        .order("started_at", { ascending: false })
+        .order("id")
+        .range(from, to)
+        .abortSignal(signal),
+    ),
+    // Read just the measurements: my_cardio_progress would send the workouts
+    // again and has its own lookback limit. Both tables enforce account RLS.
+    readPages<{ measured_at: string; value: number }>((from, to) =>
+      c.from("health_metrics")
+        .select("measured_at,value", { count: from === 0 ? "exact" : undefined })
+        .eq("metric", "vo2max")
+        .order("measured_at")
+        .order("id")
+        .range(from, to)
+        .abortSignal(signal),
+    ).catch(() => []), // Optional measurements must never block workout history.
   ]);
-  if (rows.error) throw new Error(rows.error.message);
-  const records = ((rows.data ?? []) as ImportedWorkout[]).map(fromImported).filter((r): r is CardioRecord => r !== null);
-  const vo2max = ((prog.data as { vo2max?: { date: string; value: number }[] } | null)?.vo2max ?? []).map((v) => ({ date: v.date, value: Number(v.value) }));
+  signal.throwIfAborted();
+  const records = rows.map(fromImported).filter((r): r is CardioRecord => r !== null);
+  const vo2max = readings.map((v) => ({ start: Date.parse(v.measured_at), value: Number(v.value) }));
   try {
     localStorage.setItem(CACHE_KEY, JSON.stringify({ email, records: records.filter((r) => r.start > Date.now() - 35 * 86400e3) }));
   } catch {}

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { fromImported, fromLocal, mergeCardio, monthlyTotals, runRecords, weeklyTotals } from "../../src/lib/cardio";
+import { averageRunPace, cardioPeriod, cardioTotals, fromImported, fromLocal, mergeCardio, monthlyTotals, runRecords, shiftPeriod, weeklyTotals } from "../../src/lib/cardio";
 import type { CardioEntry } from "../../src/lib/types";
 import { fmtDistance, fmtPace, fromMetres, paceSecPer, toMetres } from "../../src/lib/units";
 
@@ -77,6 +77,34 @@ test("weekly and monthly totals bucket by calendar week/month", () => {
   expect(fromMetres(w[2].distanceM, "mi")).toBeCloseTo(5);
   const m = monthlyTotals(recs, 3, now, (r) => r.kind === "run");
   expect(m.map((b) => Math.round(fromMetres(b.distanceM, "mi")))).toEqual([6, 5, 7]); // Oct 28, Nov 30, Dec 7+9
+});
+
+test("calendar navigation handles leap days, Monday weeks across years and local midnight", () => {
+  const at = (date: string) => new Date(date + "T00:00:00").getTime();
+  const first = at("2022-05-17");
+  const feb = cardioPeriod("month", at("2024-02-29"), first, MON);
+  expect(feb).toEqual({ start: at("2024-02-01"), end: at("2024-03-01") });
+  expect(shiftPeriod(feb.start, "month", -2)).toBe(at("2023-12-01"));
+  expect(cardioPeriod("week", at("2025-01-01"), first, MON)).toEqual({ start: at("2024-12-30"), end: at("2025-01-06") });
+  expect(cardioPeriod("year", MON, first, MON)).toEqual({ start: at("2026-01-01"), end: at("2026-12-08") });
+  expect(cardioPeriod("all", MON, first, MON).start).toBe(first);
+  const records = [feb.start - 1, feb.start, feb.end - 1, feb.end].map((at) => fromLocal(local({ at, distance: 1 })));
+  const days = cardioTotals(records, "day", feb.start, feb.end);
+  expect(days).toHaveLength(29);
+  expect(days.filter((b) => b.sessions).map((b) => [b.start, b.sessions])).toEqual([[feb.start, 1], [at("2024-02-29"), 1]]);
+});
+
+test("pace comparisons use total time over measured run distance in the selected unit", () => {
+  const incomplete = [
+    fromLocal(local({ distance: null })),
+    fromLocal(local({ minutes: 0, distance: 2 })),
+    fromLocal(local({ minutes: 2, distance: 100 })),
+    fromLocal(local({ type: "cycling", distance: 10 })),
+  ];
+  expect(averageRunPace(incomplete, "mi")).toBeNull();
+  const mixed = [...incomplete, fromLocal(local({ minutes: 20, distance: 2 })), fromLocal(local({ minutes: 64, distance: 8 }))];
+  expect(fmtPace(averageRunPace(mixed, "mi"), "mi")).toBe("8:24/mi");
+  expect(fmtPace(averageRunPace(mixed, "km"), "km")).toBe("5:13/km");
 });
 
 test("run records: longest run and best average pace per distance band", () => {

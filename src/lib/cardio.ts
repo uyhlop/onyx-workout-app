@@ -11,8 +11,8 @@
  *   given distance. It is not a split or a race time, and is labelled so.
  */
 import type { CardioEntry } from "./types";
-import { M_PER_KM, M_PER_MI, toMetres } from "./units";
-import { addDays, startOfWeek } from "./utils";
+import { M_PER_KM, M_PER_MI, paceSecPer, toMetres, type DistanceUnit } from "./units";
+import { addDays, startOfDay, startOfWeek } from "./utils";
 
 export type CardioKind = "run" | "walk" | "cycle" | "stair" | "row" | "elliptical" | "other";
 
@@ -20,6 +20,7 @@ export interface CardioRecord {
   id: string;
   /** "onyx" for activities logged in the app, otherwise the import source. */
   source: string;
+  sourceName?: string;
   kind: CardioKind;
   /** Treadmill / indoor trainer; null when unknown. */
   indoor: boolean | null;
@@ -37,6 +38,7 @@ export interface CardioRecord {
 export interface ImportedWorkout {
   id: string;
   source: string;
+  source_name?: string | null;
   workout_type: string;
   started_at: string;
   active_duration_s: number | null;
@@ -91,6 +93,7 @@ export function fromImported(w: ImportedWorkout): CardioRecord | null {
   return {
     id: w.id,
     source: w.source,
+    sourceName: w.source_name ?? undefined,
     kind: k[0],
     indoor: k[1],
     start,
@@ -118,41 +121,72 @@ export interface Bucket {
   sessions: number;
 }
 
-/** Last `weeks` calendar weeks (Monday start), oldest first. */
-export function weeklyTotals(records: CardioRecord[], weeks: number, now: number, filter: (r: CardioRecord) => boolean = () => true): Bucket[] {
-  const first = addDays(startOfWeek(now), -(weeks - 1) * 7);
-  const out: Bucket[] = Array.from({ length: weeks }, (_, i) => ({ start: addDays(first, i * 7), distanceM: 0, durationSec: 0, sessions: 0 }));
-  for (const r of records) {
-    if (!filter(r) || r.start < first) continue;
-    const i = Math.floor((startOfWeek(r.start) - first) / (7 * 86400e3) + 0.01);
-    const b = out[i];
-    if (!b) continue;
-    b.sessions++;
-    b.distanceM += r.distanceM ?? 0;
-    b.durationSec += r.durationSec ?? 0;
-  }
-  return out;
+export type Interval = "day" | "week" | "month" | "year";
+export type CardioRange = "recent" | "all" | Exclude<Interval, "day">;
+
+/** Calendar boundaries in the device's time zone, including Monday-start weeks. */
+export function periodStart(t: number, interval: Interval): number {
+  if (interval === "day") return startOfDay(t);
+  if (interval === "week") return startOfWeek(t);
+  const d = new Date(t);
+  return new Date(d.getFullYear(), interval === "month" ? d.getMonth() : 0, 1).getTime();
 }
 
-/** Last `months` calendar months, oldest first. */
-export function monthlyTotals(records: CardioRecord[], months: number, now: number, filter: (r: CardioRecord) => boolean = () => true): Bucket[] {
-  const d = new Date(now);
-  const out: Bucket[] = [];
-  for (let i = months - 1; i >= 0; i--) out.push({ start: new Date(d.getFullYear(), d.getMonth() - i, 1).getTime(), distanceM: 0, durationSec: 0, sessions: 0 });
+export function shiftPeriod(start: number, interval: Interval, count: number): number {
+  if (interval === "day" || interval === "week") return addDays(start, interval === "week" ? 7 * count : count);
+  const d = new Date(start);
+  return new Date(d.getFullYear(), d.getMonth() + (interval === "year" ? 12 : 1) * count, 1).getTime();
+}
+
+/** [start, end) includes the entire last day, even across a clock change. */
+export function cardioPeriod(range: CardioRange, anchor: number, oldest: number, today: number) {
+  const tomorrow = addDays(startOfDay(today), 1);
+  if (range === "all") return { start: startOfDay(oldest), end: tomorrow };
+  if (range === "recent") return { start: addDays(tomorrow, -365), end: tomorrow };
+  const start = periodStart(anchor, range);
+  return { start, end: Math.min(shiftPeriod(start, range, 1), tomorrow) };
+}
+
+/** Empty intervals are retained so a gap in training stays visible. */
+export function cardioTotals(records: CardioRecord[], interval: Interval, start: number, end: number, filter: (r: CardioRecord) => boolean = () => true): Bucket[] {
+  const buckets = new Map<number, Bucket>();
+  for (let t = periodStart(start, interval); t < end; t = shiftPeriod(t, interval, 1)) {
+    buckets.set(t, { start: t, distanceM: 0, durationSec: 0, sessions: 0 });
+  }
   for (const r of records) {
-    if (!filter(r)) continue;
-    const rd = new Date(r.start);
-    const key = new Date(rd.getFullYear(), rd.getMonth(), 1).getTime();
-    const b = out.find((x) => x.start === key);
+    if (r.start < start || r.start >= end || !filter(r)) continue;
+    const b = buckets.get(periodStart(r.start, interval));
     if (!b) continue;
     b.sessions++;
     b.distanceM += r.distanceM ?? 0;
     b.durationSec += r.durationSec ?? 0;
   }
-  return out;
+  return [...buckets.values()];
+}
+
+export function weeklyTotals(records: CardioRecord[], weeks: number, now: number, filter?: (r: CardioRecord) => boolean) {
+  const week = startOfWeek(now);
+  return cardioTotals(records, "week", addDays(week, -(weeks - 1) * 7), addDays(week, 7), filter);
+}
+
+export function monthlyTotals(records: CardioRecord[], months: number, now: number, filter?: (r: CardioRecord) => boolean) {
+  const month = periodStart(now, "month");
+  return cardioTotals(records, "month", shiftPeriod(month, "month", 1 - months), shiftPeriod(month, "month", 1), filter);
 }
 
 export const isRun = (r: CardioRecord) => r.kind === "run";
+
+/** Sum time and distance over the same timed runs. Missing metrics never count as zero pace. */
+export function averageRunPace(records: CardioRecord[], unit: DistanceUnit) {
+  let metres = 0;
+  let seconds = 0;
+  for (const r of records) {
+    if (!isRun(r) || !r.distanceM || !r.durationSec || paceSecPer(r.distanceM, r.durationSec, unit) == null) continue;
+    metres += r.distanceM;
+    seconds += r.durationSec;
+  }
+  return paceSecPer(metres, seconds, unit);
+}
 
 export const BANDS = [
   { id: "5k", label: "5K", m: 5 * M_PER_KM },
