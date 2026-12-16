@@ -6,6 +6,7 @@ import { haptic, installAudioUnlock } from "@/lib/feedback";
 import { initSync } from "@/lib/sync";
 import { needsSetup } from "@/lib/plan";
 import { flush, store, useApp, useSaveError } from "@/lib/store";
+import { usePrefetchCardio } from "@/lib/useCardio";
 import type { Theme } from "@/lib/types";
 import { cx } from "@/lib/utils";
 import { HistoryScreen } from "./screens/History";
@@ -111,6 +112,7 @@ export function App() {
   const tab = useSyncExternalStore(subscribeHash, readTab, () => "today" as Tab);
   const saveError = useSaveError();
   const theme = data?.settings.theme;
+  usePrefetchCardio();
 
   useEffect(() => {
     installAudioUnlock();

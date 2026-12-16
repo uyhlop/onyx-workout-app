@@ -13,6 +13,7 @@
  *   from the side changed most recently.
  */
 
+import { idbClear } from "./idb";
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import { useSyncExternalStore } from "react";
 import { callbackUrl, friendlyAuthError, parseCallback } from "./authRedirect";
@@ -88,6 +89,41 @@ export function stable(v: unknown): string {
   return JSON.stringify(v, (_k, x) =>
     x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, (x as Record<string, unknown>)[k]])) : x,
   );
+}
+
+/** JSON's view of a value: what it would serialize to, before comparing. */
+function jsonValue(v: unknown): unknown {
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  return v === undefined || typeof v === "function" || typeof v === "symbol" ? undefined : v;
+}
+
+/**
+ * Whether two documents serialize to the same JSON, ignoring key order:
+ * stable(a) === stable(b), without building either string. Sync compares
+ * whole documents every round, and this stops at the first difference.
+ */
+export function sameJson(a: unknown, b: unknown): boolean {
+  a = jsonValue(a);
+  b = jsonValue(b);
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) {
+    const y = b as unknown[];
+    if (a.length !== y.length) return false;
+    for (let i = 0; i < a.length; i++) if (!sameJson(jsonValue(a[i]) ?? null, jsonValue(y[i]) ?? null)) return false;
+    return true;
+  }
+  const x = a as Record<string, unknown>;
+  const y = b as Record<string, unknown>;
+  let n = 0;
+  for (const k of Object.keys(x)) {
+    if (jsonValue(x[k]) === undefined) continue;
+    n++;
+    if (!Object.hasOwn(y, k) || jsonValue(y[k]) === undefined || !sameJson(x[k], y[k])) return false;
+  }
+  for (const k of Object.keys(y)) if (jsonValue(y[k]) !== undefined) n--;
+  return n === 0;
 }
 
 function mergeById<T extends { id: string }>(older: T[], newer: T[], tomb: Tombstones): T[] {
@@ -215,6 +251,7 @@ function onSignedOut() {
   try {
     localStorage.removeItem("bo-ppl:cardio-cache");
   } catch {}
+  void idbClear();
   if (channel && client) void client.removeChannel(channel);
   channel = null;
   setStatus({ ready: true, email: null, state: "signed-out", error: null });
@@ -277,8 +314,8 @@ async function syncOnce() {
       again = true;
       return;
     }
-    if (stable(merged) !== stable(local)) store.set(merged, true, true);
-    const needPush = !row || stable(merged) !== stable(remote) || stable(tomb) !== stable(row.tombstones ?? {});
+    if (!sameJson(merged, local)) store.set(merged, true, true);
+    const needPush = !row || !sameJson(merged, remote) || !sameJson(tomb, row.tombstones ?? {});
     if (needPush) {
       lastPushedAt = changedAt;
       const { error: upErr } = await c

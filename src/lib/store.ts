@@ -9,13 +9,21 @@ const listeners = new Set<() => void>();
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let lastSaveError: string | null = null;
 let listenersInstalled = false;
+// Unsaved changes. Saving rewrites the whole document (and its backup), so
+// leaving the app or reloading must not do it when nothing changed.
+let dirty = false;
 
 function ensure(): AppData {
   if (!state) {
     state = loadData();
     installGlobalListeners();
-    // Persist once after load so a migrated document is written back in the new schema.
-    if (typeof window !== "undefined") setTimeout(flush, 0);
+    // Persist once after load so a migrated document is written back in the new
+    // schema; saveData skips the write when it is already stored as-is.
+    if (typeof window !== "undefined") {
+      dirty = true;
+      const idle = window.requestIdleCallback ?? ((fn: () => void) => setTimeout(fn, 200));
+      idle(() => flush());
+    }
   }
   return state;
 }
@@ -34,6 +42,7 @@ function installGlobalListeners() {
     if (e.key === STORAGE_KEY && e.newValue) {
       const prev = state;
       state = loadData();
+      dirty = false;
       if (prev) for (const h of changeHooks) h(prev, state, true);
       emit();
     }
@@ -49,8 +58,9 @@ export function flush() {
     clearTimeout(saveTimer);
     saveTimer = null;
   }
-  if (!state) return;
+  if (!state || !dirty) return;
   const r = saveData(state);
+  if (r.ok) dirty = false;
   const err = r.ok ? null : r.error;
   if (err !== lastSaveError) {
     lastSaveError = err;
@@ -81,6 +91,7 @@ export const store = {
   set(next: AppData, immediate = false, fromSync = false) {
     const prev = ensure();
     state = next;
+    dirty = true;
     schedule(immediate);
     for (const h of changeHooks) h(prev, next, fromSync);
     emit();

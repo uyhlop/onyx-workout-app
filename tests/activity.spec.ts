@@ -94,3 +94,56 @@ test("history lists imported and logged workouts by month, filters them and open
   await expect(page.getByRole("dialog")).toContainText("Saturday long run");
   await expect(page.getByTestId("cardio-detail")).toContainText("Moving time");
 });
+
+test("imported workouts reopen instantly from the saved copy, which sign-out clears", async ({ page, errors }) => {
+  void errors;
+  await signedInWithImports(page);
+  await openApp(page, undefined, "#history");
+  await page.getByRole("radio", { name: /Activity \(5\)/ }).click();
+  await expect(page.getByTestId("cardio-row").filter({ hasText: "Saturday long run" })).toBeVisible();
+
+  // The account never answers this time: the saved copy is shown anyway.
+  await page.unroute(/supabase\.co/);
+  await page.route(/supabase\.co/, () => {});
+  await page.reload();
+  await page.getByRole("radio", { name: /Activity \(5\)/ }).click();
+  await expect(page.getByTestId("cardio-row").filter({ hasText: "Saturday long run" })).toBeVisible();
+  await expect(page.getByText("Loading imported workouts…")).toHaveCount(0);
+
+  // Signing out drops it.
+  const saved = () => page.evaluate(() => new Promise<number>((resolve) => {
+    const req = indexedDB.open("onyx");
+    req.onsuccess = () => {
+      const c = req.result.transaction("kv", "readonly").objectStore("kv").count();
+      c.onsuccess = () => resolve(c.result);
+    };
+  }));
+  expect(await saved()).toBe(1);
+  await page.unroute(/supabase\.co/);
+  await page.route(/supabase\.co/, (route) => route.fulfill({ json: [] }));
+  await tab(page, "Settings");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect.poll(saved).toBe(0);
+});
+
+test("workout history shows recent sessions first and the rest on request", async ({ page, errors }) => {
+  void errors;
+  await page.addInitScript(() => {
+    if (localStorage.getItem("bo-ppl:seeded")) return;
+    localStorage.setItem("bo-ppl:seeded", "1");
+    const day = 86400e3;
+    const sessions = Array.from({ length: 75 }, (_, i) => ({
+      id: `s${i}`, weekday: 0, dayName: `Session ${i}`, startedAt: Date.UTC(2026, 11, 6, 12) - i * day, endedAt: Date.UTC(2026, 11, 6, 13) - i * day,
+      reducedVolume: false, notes: "", exercises: [],
+    }));
+    localStorage.setItem("bo-ppl:data", JSON.stringify({ schemaVersion: 1, profile: { completedAt: 1 }, sessions }));
+  });
+  await openApp(page, undefined, "#history");
+  const items = page.getByTestId("history-item");
+  await expect(page.getByRole("radio", { name: "Workouts (75)" })).toBeVisible();
+  await expect(items).toHaveCount(30);
+  await expect(items.first()).toContainText("Session 0");
+  await page.getByRole("button", { name: "Show more (45 older)" }).click();
+  await expect(items).toHaveCount(75);
+  await expect(page.getByRole("button", { name: /Show more/ })).toHaveCount(0);
+});

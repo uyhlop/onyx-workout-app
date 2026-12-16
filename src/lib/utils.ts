@@ -71,12 +71,40 @@ export function fmtRest(sec: number): string {
   return s ? `${m}:${String(s).padStart(2, "0")}` : `${m} min`;
 }
 
-export function fmtDate(t: number, opts: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" }): string {
-  return new Date(t).toLocaleDateString(undefined, opts);
+// Building an Intl formatter is far slower than using one, and lists format
+// hundreds of dates and numbers per render: keep one per set of options.
+const dateFmts = new Map<string, Intl.DateTimeFormat>();
+const numFmts = new Map<string, Intl.NumberFormat>();
+
+/** A shared Intl.DateTimeFormat for these options (device locale). */
+export function dateFormat(opts: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const k = JSON.stringify(opts);
+  let f = dateFmts.get(k);
+  if (!f) dateFmts.set(k, (f = new Intl.DateTimeFormat(undefined, opts)));
+  return f;
+}
+
+/** A shared Intl.NumberFormat for these options (device locale). */
+export function numberFormat(opts: Intl.NumberFormatOptions = {}): Intl.NumberFormat {
+  const k = JSON.stringify(opts);
+  let f = numFmts.get(k);
+  if (!f) numFmts.set(k, (f = new Intl.NumberFormat(undefined, opts)));
+  return f;
+}
+
+const DEFAULT_DATE: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
+
+export function fmtDate(t: number, opts: Intl.DateTimeFormatOptions = DEFAULT_DATE): string {
+  return dateFormat(opts).format(t);
+}
+
+/** Clock time, e.g. "7:05 PM". */
+export function fmtTime(t: number): string {
+  return dateFormat({ hour: "numeric", minute: "2-digit" }).format(t);
 }
 
 export function fmtNum(n: number, digits = 0): string {
-  return n.toLocaleString(undefined, { maximumFractionDigits: digits });
+  return numberFormat({ maximumFractionDigits: digits }).format(n);
 }
 
 /** Compact large numbers: 12,400 → 12.4k */

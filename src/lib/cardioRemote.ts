@@ -23,17 +23,31 @@ async function readPages<T>(read: (from: number, to: number) => PromiseLike<{
   error: { message: string } | null;
   count: number | null;
 }>): Promise<T[]> {
-  const rows: T[] = [];
   const size = 1000;
-  let total: number | null = null;
-  do {
-    const { data, error, count } = await read(rows.length, rows.length + size - 1);
-    if (error) throw new Error(error.message);
-    if (!data?.length) break;
-    total ??= count;
-    rows.push(...data);
-    if (total === null && data.length < size) break;
-  } while (total === null || rows.length < total);
+  const first = await read(0, size - 1);
+  if (first.error) throw new Error(first.error.message);
+  const rows: T[] = first.data ?? [];
+  if (!rows.length) return rows;
+  // With the total known, fetch the remaining pages at once rather than one after another.
+  if (first.count != null && rows.length < first.count) {
+    const step = rows.length;
+    const starts: number[] = [];
+    for (let from = step; from < first.count; from += step) starts.push(from);
+    const pages = await Promise.all(starts.map((from) => read(from, from + step - 1)));
+    for (const p of pages) {
+      if (p.error) throw new Error(p.error.message);
+      rows.push(...(p.data ?? []));
+    }
+    return rows;
+  }
+  // No count: page sequentially until a short page.
+  while (first.count == null && rows.length % size === 0) {
+    const p = await read(rows.length, rows.length + size - 1);
+    if (p.error) throw new Error(p.error.message);
+    if (!p.data?.length) break;
+    rows.push(...p.data);
+    if (p.data.length < size) break;
+  }
   return rows;
 }
 
