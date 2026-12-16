@@ -26,7 +26,7 @@ test("tell it what you did: describe a workout in words and save it to history",
   await expect(page.getByTestId("history-item")).toHaveCount(1);
   await expect(page.getByTestId("history-item").first()).toContainText("Push A");
   await page.getByRole("radio", { name: /Activity/ }).click();
-  await expect(page.getByText(/Running/i).first()).toBeVisible();
+  await expect(page.getByTestId("cardio-row").filter({ hasText: /Run/ }).first()).toBeVisible();
 });
 
 test("account card shows a sign-in option and does not touch the network while signed out", async ({ page, errors }) => {

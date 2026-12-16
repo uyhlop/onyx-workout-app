@@ -1,37 +1,22 @@
 "use client";
 
-import { Bike, Footprints, HeartPulse, RefreshCw } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Footprints, RefreshCw } from "lucide-react";
+import { useState } from "react";
 import {
-  averageRunPace, cardioPeriod, cardioTotals, fromLocal, isRun, mergeCardio, monthlyTotals, periodStart,
-  runRecords, shiftPeriod, weeklyTotals, type Bucket, type CardioKind, type CardioRange, type CardioRecord, type Interval,
+  averageRunPace, cardioPeriod, cardioTotals, isRun, monthlyTotals, periodStart,
+  runRecords, shiftPeriod, weeklyTotals, type Bucket, type CardioRange, type CardioRecord, type Interval,
 } from "@/lib/cardio";
-import { loadImportedCardio, type ImportedCardio } from "@/lib/cardioRemote";
-import { syncConfigured, useSync } from "@/lib/sync";
-import type { AppData, CardioEntry } from "@/lib/types";
-import { fmtDistance, fmtElevation, fmtPace, fmtPaceValue, fromMetres, metresPer, paceSecPer, type DistanceUnit } from "@/lib/units";
+import { type ImportedCardio } from "@/lib/cardioRemote";
+import { syncConfigured } from "@/lib/sync";
+import type { AppData } from "@/lib/types";
+import { fmtDistance, fmtPace, fmtPaceValue, fromMetres, metresPer, paceSecPer, type DistanceUnit } from "@/lib/units";
+import { useCardio } from "@/lib/useCardio";
 import { useNow } from "@/lib/useNow";
 import { fmtDate, fmtDuration, fmtNum, startOfDay } from "@/lib/utils";
+import { CardioDetailSheet, CardioRow } from "./CardioDetail";
 import { CardioPeriodPicker } from "./CardioPeriodPicker";
 import { BarChart, LineChart } from "./charts";
 import { Button, Card, Empty, IconButton, SectionTitle } from "./ui";
-
-const KIND_LABEL: Record<CardioKind, string> = { run: "Run", walk: "Walk", cycle: "Ride", stair: "Stair climber", row: "Row", elliptical: "Elliptical", other: "Cardio" };
-const SOURCE_LABEL: Record<string, string> = {
-  onyx: "Logged in Onyx",
-  apple_health: "Apple Health",
-  health_export: "Health export",
-  strava: "Strava",
-  chatgpt: "ChatGPT",
-  mcp: "Assistant",
-  manual: "Manual",
-  onyx_app: "Onyx",
-};
-
-function name(r: CardioRecord) {
-  const base = r.label ?? KIND_LABEL[r.kind];
-  return r.kind === "run" && r.indoor ? "Treadmill run" : base;
-}
 
 const fullDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" }).format;
 const countLabel = (n: number, label: string) => `${fmtNum(n)} ${label}${n === 1 ? "" : "s"}`;
@@ -47,36 +32,13 @@ function Stat({ label, value, note }: { label: string; value: string; note?: str
 }
 
 export function CardioProgress({ data }: { data: AppData }) {
-  const { email } = useSync();
-  // Remount on account changes so imported history never crosses accounts.
-  return <CardioHistory key={email} email={syncConfigured ? email : null} data={data} />;
-}
-
-function CardioHistory({ email, data }: { email: string | null; data: AppData }) {
   const today = startOfDay(useNow(60_000));
   const unit = data.settings.distanceUnit ?? (data.settings.unit === "kg" ? "km" : "mi");
-  const [remote, setRemote] = useState<ImportedCardio | null>(null);
-  const [state, setState] = useState<"idle" | "loading" | "error">(email ? "loading" : "idle");
-  const [reload, setReload] = useState(0);
+  const { email, all, imported: remote, state, reload } = useCardio(data);
   const [range, setRange] = useState<CardioRange>("recent");
   const [anchor, setAnchor] = useState<number | null>(null);
+  const [open, setOpen] = useState<CardioRecord | null>(null);
 
-  useEffect(() => {
-    if (!email) return;
-    const controller = new AbortController();
-    loadImportedCardio(email, controller.signal).then(
-      (r) => {
-        if (controller.signal.aborted) return;
-        setRemote(r);
-        setState("idle");
-      },
-      () => { if (!controller.signal.aborted) setState("error"); },
-    );
-    return () => controller.abort();
-  }, [email, reload]);
-
-  const local = useMemo(() => data.activities.filter((a): a is CardioEntry => a.kind === "cardio").map(fromLocal), [data.activities]);
-  const all = useMemo(() => mergeCardio(local, remote?.records ?? []), [local, remote]);
   const oldest = Math.min(today, all.at(-1)?.start ?? today, remote?.vo2max[0]?.start ?? today);
   const { start, end } = cardioPeriod(range, Math.max(oldest, anchor ?? today), oldest, today);
   const inPeriod = (r: { start: number }) => r.start >= start && r.start < end;
@@ -100,13 +62,13 @@ function CardioHistory({ email, data }: { email: string | null; data: AppData })
               : state === "error" ? remote ? "Couldn't refresh. Showing the last successful load." : "Couldn't load imports. Showing local workouts only."
               : remote && countLabel(remote.records.length, "imported workout")}
           </span>
-          <IconButton label="Reload imported workouts" disabled={state === "loading"} onClick={() => { setState("loading"); setReload(reload + 1); }}>
+          <IconButton label="Reload imported workouts" disabled={state === "loading"} onClick={reload}>
             <RefreshCw size={16} />
           </IconButton>
         </div>
       )}
       {!hasHistory ? (
-        state === "idle" && (
+        state !== "loading" && (
           <Empty icon={<Footprints size={26} />} title="No cardio yet">
             Log a run, ride or StairMaster session from Today or History{syncConfigured ? ", or import workouts from Settings → Connections" : ""}. Charts only use what you log or import.
           </Empty>
@@ -124,15 +86,17 @@ function CardioHistory({ email, data }: { email: string | null; data: AppData })
               <Button className="mt-4" onClick={() => chooseRange("all")}>View all time</Button>
             </Empty>
           ) : (
-            <PeriodStats key={`${range}-${start}`} range={range} start={start} end={end} records={records} vo2max={vo2max} unit={unit} priorPace={priorPace} />
+            <PeriodStats key={`${range}-${start}`} range={range} start={start} end={end} records={records} vo2max={vo2max} unit={unit} priorPace={priorPace} onOpen={setOpen} />
           )}
         </>
       )}
+      <CardioDetailSheet record={open} all={all} data={data} onClose={() => setOpen(null)} />
     </div>
   );
 }
 
 interface StatsProps extends ImportedCardio {
+  onOpen: (r: CardioRecord) => void;
   range: CardioRange;
   start: number;
   end: number;
@@ -147,7 +111,7 @@ function paceChange(pace: number | null, prior: number | null, range: CardioRang
   return `${fmtPaceValue(Math.abs(difference))} ${difference < 0 ? "faster" : "slower"} than prior ${range}`;
 }
 
-function PeriodStats({ records, vo2max, range, start, end, unit, priorPace }: StatsProps) {
+function PeriodStats({ records, vo2max, range, start, end, unit, priorPace, onOpen }: StatsProps) {
   const recent = range === "recent";
   const longHistory = range === "all" && shiftPeriod(periodStart(start, "month"), "month", 18) < end;
   const interval: Interval = recent ? "week" : range === "week" || range === "month" ? "day" : longHistory ? "year" : "month";
@@ -219,7 +183,7 @@ function PeriodStats({ records, vo2max, range, start, end, unit, priorPace }: St
           <SectionTitle>Best average pace</SectionTitle>
           <Card className="divide-y divide-line/60" data-testid="best-pace">
             {rec.bestPace.map((b) => (
-              <div key={b.band.id} className="flex items-baseline justify-between gap-3 px-4 py-3">
+              <button type="button" key={b.band.id} onClick={() => onOpen(b.run)} className="flex w-full items-baseline justify-between gap-3 px-4 py-3 text-left active:bg-field">
                 <span className="text-[15px] font-semibold">Runs of {b.band.label}+</span>
                 <span className="tnum text-right text-[15px]">
                   {fmtPace(b.secPerM * metresPer(unit), unit)}
@@ -227,7 +191,7 @@ function PeriodStats({ records, vo2max, range, start, end, unit, priorPace }: St
                     {fmtDistance(b.run.distanceM, unit, 2)} · {fullDate(b.run.start)}
                   </span>
                 </span>
-              </div>
+              </button>
             ))}
             <p className="px-4 py-2.5 text-[12px] leading-snug text-muted">Based on the average pace of each complete run.</p>
           </Card>
@@ -274,7 +238,7 @@ function PeriodStats({ records, vo2max, range, start, end, unit, priorPace }: St
           <Card className="p-4">
             <BarChart title={`Cardio minutes per ${interval}`} unit="min" bars={totals.map((b) => ({ label: barLabel(b.start, interval), value: Math.round(b.durationSec / 60), detail: countLabel(b.sessions, "session") }))} />
           </Card>
-          <SessionList records={records} unit={unit} />
+          <SessionList records={records} unit={unit} onOpen={onOpen} />
         </>
       )}
     </>
@@ -298,36 +262,15 @@ function trend(points: { x: number; y: number; weight?: number }[], monthly: boo
 
 const PAGE_SIZE = 15;
 
-function SessionList({ records, unit }: { records: CardioRecord[]; unit: DistanceUnit }) {
+function SessionList({ records, unit, onOpen }: { records: CardioRecord[]; unit: DistanceUnit; onOpen: (r: CardioRecord) => void }) {
   const [limit, setLimit] = useState(PAGE_SIZE);
   return (
     <>
       <SectionTitle>Sessions · {fmtNum(records.length)}</SectionTitle>
       <Card className="divide-y divide-line/60" data-testid="cardio-recent">
-        {records.slice(0, limit).map((r) => {
-          const p = r.kind === "run" || r.kind === "walk" ? paceSecPer(r.distanceM, r.durationSec, unit) : null;
-          const facts = [
-            r.durationSec != null ? `${Math.round(r.durationSec / 60)} min` : null,
-            r.distanceM != null ? fmtDistance(r.distanceM, unit) : null,
-            p != null ? fmtPace(p, unit) : null,
-            r.avgHr != null ? `${r.avgHr} bpm avg` : null,
-            r.elevationM != null ? `${fmtElevation(r.elevationM, unit)} climb` : null,
-          ].filter(Boolean);
-          const Icon = r.kind === "cycle" ? Bike : r.source === "onyx" ? Footprints : HeartPulse;
-          return (
-            <div key={`${r.source}:${r.id}`} className="flex items-start gap-3 px-4 py-3">
-              <Icon size={18} className="mt-0.5 shrink-0 text-ink-2" aria-hidden="true" />
-              <div className="min-w-0 flex-1">
-                <p className="flex items-baseline justify-between gap-2">
-                  <span className="truncate text-[15px] font-semibold">{name(r)}</span>
-                  <span className="shrink-0 text-[12px] text-muted">{r.sourceName === "Strava export" ? r.sourceName : SOURCE_LABEL[r.source] ?? r.source}</span>
-                </p>
-                <p className="text-[13px] text-muted">{fullDate(r.start)}</p>
-                <p className="tnum text-[14px] text-ink-2">{facts.length ? facts.join(" · ") : "No metrics recorded"}</p>
-              </div>
-            </div>
-          );
-        })}
+        {records.slice(0, limit).map((r) => (
+          <CardioRow key={`${r.source}:${r.id}`} r={r} unit={unit} onOpen={onOpen} />
+        ))}
       </Card>
       {records.length > limit && (
         <Button className="mt-3 w-full" onClick={() => setLimit(limit + PAGE_SIZE)}>Show more sessions</Button>

@@ -42,7 +42,7 @@ export async function loadImportedCardio(email: string, signal: AbortSignal): Pr
   const [rows, readings] = await Promise.all([
     readPages<ImportedWorkout>((from, to) =>
       c.from("workouts")
-        .select("id,source,source_name,workout_type,started_at,active_duration_s,distance_mi,avg_hr,max_hr,elevation_gain_ft,details", { count: from === 0 ? "exact" : undefined })
+        .select("id,source,source_name,workout_type,started_at,ended_at,active_duration_s,distance_mi,avg_hr,max_hr,elevation_gain_ft,energy_kcal,cadence,cadence_unit,notes,pace_derived,details", { count: from === 0 ? "exact" : undefined })
         .in("workout_type", CARDIO_TYPES)
         .order("started_at", { ascending: false })
         .order("id")

@@ -93,7 +93,7 @@ test("recovery day checklist, cardio with calorie estimate, check-in advice", as
 
   await tab(page, "History");
   await page.getByRole("radio", { name: /Activity/ }).click();
-  await expect(page.getByText("StairMaster")).toBeVisible();
+  await expect(page.getByTestId("cardio-row").filter({ hasText: "Stair climber" })).toBeVisible();
   await expect(page.getByText(/~359 kcal/)).toBeVisible();
   await expect(page.getByText("Recovery check-in")).toBeVisible();
 });

@@ -6,12 +6,16 @@ import { deleteSession } from "@/lib/actions";
 import { getExercise } from "@/lib/exercises";
 import { store } from "@/lib/store";
 import { e1rm, fmtSeconds, isCounted, sessionDuration, sessionPRs, sessionVolume, sessionWorkingSets, setSeconds, trackingOf, volumeCtx } from "@/lib/training";
+import type { CardioRecord } from "@/lib/cardio";
 import type { Activity, AppData, Session } from "@/lib/types";
+import { fmtDistance, fmtElevation, type DistanceUnit } from "@/lib/units";
+import { useCardio } from "@/lib/useCardio";
 import { cx, fmtCompact, fmtDate, fmtDuration, fmtNum, fmtWeight } from "@/lib/utils";
 import { ActivitySheet, type ActivityKind } from "../ActivityLog";
+import { CardioDetailSheet, CardioRow, distanceUnitOf, fmtClock } from "../CardioDetail";
 import { SessionEditor } from "../SessionEditor";
 import { MEAL_LABEL } from "../Calories";
-import { Button, Card, Confirm, Empty, ScreenHeader, Segmented, Sheet, toast } from "../ui";
+import { Button, Card, Chip, Confirm, Empty, ScreenHeader, Segmented, Sheet, toast } from "../ui";
 
 export function HistoryScreen({ data }: { data: AppData }) {
   const [view, setView] = useState<"workouts" | "activity">("workouts");
@@ -27,6 +31,8 @@ export function HistoryScreen({ data }: { data: AppData }) {
     return [...m.entries()];
   }, [sessions]);
   const session = sessions.find((s) => s.id === open) ?? null;
+  const cardio = useCardio(data);
+  const activityCount = cardio.all.length + data.activities.filter((a) => a.kind !== "cardio").length;
   const unit = data.settings.unit;
 
   return (
@@ -46,7 +52,7 @@ export function HistoryScreen({ data }: { data: AppData }) {
           onChange={setView}
           options={[
             { value: "workouts", label: `Workouts (${sessions.length})` },
-            { value: "activity", label: `Activity (${data.activities.length})` },
+            { value: "activity", label: `Activity (${activityCount.toLocaleString()})` },
           ]}
         />
         {view === "workouts" &&
@@ -77,7 +83,7 @@ export function HistoryScreen({ data }: { data: AppData }) {
               </section>
             ))
           ))}
-        {view === "activity" && <ActivityList data={data} />}
+        {view === "activity" && <ActivityList data={data} cardio={cardio} />}
       </div>
       <SessionSheet data={data} session={session} onClose={() => setOpen(null)} />
       <ActivitySheet data={data} kind={log} onClose={() => setLog(null)} />
@@ -208,43 +214,108 @@ function activityText(a: Activity, unit: string): { title: string; detail: strin
   return { title: "Recovery check-in", detail: parts.join(" · "), Icon: HeartPulse };
 }
 
-function ActivityList({ data }: { data: AppData }) {
+type Filter = "all" | "run" | "cycle" | "walk" | "cardio" | "other";
+const FILTERS: { value: Filter; label: string; match: (r: CardioRecord) => boolean }[] = [
+  { value: "all", label: "All", match: () => true },
+  { value: "run", label: "Runs", match: (r) => r.kind === "run" },
+  { value: "cycle", label: "Rides", match: (r) => r.kind === "cycle" },
+  { value: "walk", label: "Walks", match: (r) => r.kind === "walk" },
+  { value: "cardio", label: "Other cardio", match: (r) => !["run", "cycle", "walk"].includes(r.kind) },
+  { value: "other", label: "Recovery & food", match: () => false },
+];
+const PAGE = 40;
+
+type Item = { t: number; r: CardioRecord; a?: undefined } | { t: number; a: Activity; r?: undefined };
+
+/**
+ * Every activity: cardio logged in Onyx or imported into the account (Apple
+ * Health, Strava, assistants), plus sauna, check-ins and calories. Grouped by
+ * month with totals, like a training log; tap a workout for its details.
+ */
+function ActivityList({ data, cardio }: { data: AppData; cardio: ReturnType<typeof useCardio> }) {
   const [del, setDel] = useState<string | null>(null);
   const [edit, setEdit] = useState<Activity | null>(null);
-  const list = [...data.activities].sort((a, b) => b.at - a.at);
-  if (!list.length)
-    return (
-      <Empty icon={<Bike size={26} />} title="No activity logged">
-        Log runs, rides, StairMaster, sauna sessions, recovery check-ins and calories.
-      </Empty>
-    );
+  const [open, setOpen] = useState<CardioRecord | null>(null);
+  const [filter, setFilter] = useState<Filter>("all");
+  const [limit, setLimit] = useState(PAGE);
+  const unit = distanceUnitOf(data);
+  const { all, state, imported } = cardio;
+
+  const items = useMemo(() => {
+    const f = FILTERS.find((x) => x.value === filter)!;
+    const out: Item[] = filter === "other" ? [] : all.filter(f.match).map((r) => ({ t: r.start, r }));
+    if (filter === "all" || filter === "other") for (const a of data.activities) if (a.kind !== "cardio") out.push({ t: a.at, a });
+    return out.sort((x, y) => y.t - x.t);
+  }, [all, data.activities, filter]);
+  const counts = useMemo(() => {
+    const c: Record<Filter, number> = { all: 0, run: 0, cycle: 0, walk: 0, cardio: 0, other: data.activities.filter((a) => a.kind !== "cardio").length };
+    for (const r of all) for (const f of FILTERS) if (f.value !== "all" && f.match(r)) c[f.value]++;
+    c.all = all.length + c.other;
+    return c;
+  }, [all, data.activities]);
+
+  const shown = items.slice(0, limit);
+  const months = useMemo(() => {
+    const m = new Map<string, { label: string; rows: Item[]; total: CardioRecord[] }>();
+    for (const it of shown) {
+      const d = new Date(it.t);
+      const k = `${d.getFullYear()}-${d.getMonth()}`;
+      if (!m.has(k)) m.set(k, { label: d.toLocaleDateString(undefined, { month: "long", year: "numeric" }), rows: [], total: [] });
+      m.get(k)!.rows.push(it);
+    }
+    // Month totals cover every matching activity in that month, not just the rows shown so far.
+    for (const it of items) {
+      if (!it.r) continue;
+      const d = new Date(it.t);
+      m.get(`${d.getFullYear()}-${d.getMonth()}`)?.total.push(it.r);
+    }
+    return [...m.values()];
+  }, [shown, items]);
+
   return (
     <>
-      <Card className="mt-4 divide-y divide-line/60">
-        {list.map((a) => {
-          const { title, detail, Icon } = activityText(a, data.settings.unit);
-          return (
-            <div key={a.id} className="flex items-center gap-3 py-2 pl-4 pr-1">
-              <Icon size={20} className="shrink-0 text-ink-2" aria-hidden="true" />
-              <div className="min-w-0 flex-1 py-1">
-                <p className="text-[15px] font-semibold">{title}</p>
-                <p className="text-[13px] text-muted">
-                  {fmtDate(a.at)} · {detail}
-                </p>
-                {a.notes && <p className="truncate text-[13px] text-ink-2">{a.notes}</p>}
-              </div>
-              {(a.kind === "cardio" || a.kind === "sauna" || a.kind === "checkin") && (
-                <button type="button" aria-label={`Edit ${title}`} onClick={() => setEdit(a)} className="flex size-11 items-center justify-center rounded-full text-muted active:bg-field">
-                  <Pencil size={18} />
-                </button>
-              )}
-              <button type="button" aria-label={`Delete ${title}`} onClick={() => setDel(a.id)} className="flex size-11 items-center justify-center rounded-full text-muted active:bg-field">
-                <Trash2 size={18} />
-              </button>
+      {state === "loading" && <p className="mt-3 text-[13px] text-ink-2" aria-live="polite">Loading imported workouts…</p>}
+      {state === "error" && <p className="mt-3 text-[13px] text-ink-2" aria-live="polite">{imported ? "Couldn't refresh imported workouts." : "Couldn't load imported workouts. Showing activities on this device."}</p>}
+      {counts.all > 0 && (
+        <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1" role="group" aria-label="Activity type">
+          {FILTERS.filter((f) => f.value === "all" || counts[f.value] > 0).map((f) => (
+            <Chip key={f.value} active={filter === f.value} onClick={() => { setFilter(f.value); setLimit(PAGE); }}>
+              {f.label} <span className="tnum text-muted">{counts[f.value].toLocaleString()}</span>
+            </Chip>
+          ))}
+        </div>
+      )}
+      {items.length === 0 ? (
+        state !== "loading" && (
+          <Empty icon={<Bike size={26} />} title="No activity logged">
+            Log runs, rides, StairMaster, sauna sessions, recovery check-ins and calories, or import workouts from Settings → Connections.
+          </Empty>
+        )
+      ) : (
+        months.map((mo) => (
+          <section key={mo.label} className="mt-5" data-testid="activity-month">
+            <div className="mb-2 flex items-baseline justify-between gap-3 px-1">
+              <h2 className="text-[13px] font-semibold uppercase tracking-[0.08em] text-muted">{mo.label}</h2>
+              <MonthTotals records={mo.total} unit={unit} />
             </div>
-          );
-        })}
-      </Card>
+            <Card className="divide-y divide-line/60">
+              {mo.rows.map((it) =>
+                it.r ? (
+                  <CardioRow key={`${it.r.source}:${it.r.id}`} r={it.r} unit={unit} onOpen={setOpen} />
+                ) : (
+                  <LocalRow key={it.a.id} a={it.a} data={data} onEdit={setEdit} onDelete={setDel} />
+                ),
+              )}
+            </Card>
+          </section>
+        ))
+      )}
+      {items.length > limit && (
+        <Button className="mt-4 w-full" onClick={() => setLimit(limit + PAGE)}>
+          Show more ({(items.length - limit).toLocaleString()} older)
+        </Button>
+      )}
+      <CardioDetailSheet record={open} all={all} data={data} onClose={() => setOpen(null)} />
       <ActivitySheet data={data} kind={edit && edit.kind !== "food" && edit.kind !== "burn" ? edit.kind : null} editing={edit ?? undefined} onClose={() => setEdit(null)} />
       <Confirm
         open={!!del}
@@ -260,5 +331,38 @@ function ActivityList({ data }: { data: AppData }) {
         }}
       />
     </>
+  );
+}
+
+function MonthTotals({ records, unit }: { records: CardioRecord[]; unit: DistanceUnit }) {
+  if (!records.length) return null;
+  const dist = records.reduce((a, r) => a + (r.distanceM ?? 0), 0);
+  const sec = records.reduce((a, r) => a + (r.durationSec ?? 0), 0);
+  const climb = records.reduce((a, r) => a + (r.elevationM ?? 0), 0);
+  const parts = [`${records.length} ${records.length === 1 ? "workout" : "workouts"}`, dist ? fmtDistance(dist, unit, 1) : null, sec ? fmtClock(sec) : null, climb ? fmtElevation(climb, unit) : null].filter(Boolean);
+  return <p className="tnum text-right text-[12px] text-ink-2" data-testid="month-totals">{parts.join(" · ")}</p>;
+}
+
+function LocalRow({ a, data, onEdit, onDelete }: { a: Activity; data: AppData; onEdit: (a: Activity) => void; onDelete: (id: string) => void }) {
+  const { title, detail, Icon } = activityText(a, data.settings.unit);
+  return (
+    <div className="flex items-center gap-3 py-2 pl-4 pr-1">
+      <Icon size={20} className="shrink-0 text-ink-2" aria-hidden="true" />
+      <div className="min-w-0 flex-1 py-1">
+        <p className="text-[15px] font-semibold">{title}</p>
+        <p className="text-[13px] text-muted">
+          {fmtDate(a.at)} · {detail}
+        </p>
+        {a.notes && <p className="truncate text-[13px] text-ink-2">{a.notes}</p>}
+      </div>
+      {(a.kind === "sauna" || a.kind === "checkin") && (
+        <button type="button" aria-label={`Edit ${title}`} onClick={() => onEdit(a)} className="flex size-11 items-center justify-center rounded-full text-muted active:bg-field">
+          <Pencil size={18} />
+        </button>
+      )}
+      <button type="button" aria-label={`Delete ${title}`} onClick={() => onDelete(a.id)} className="flex size-11 items-center justify-center rounded-full text-muted active:bg-field">
+        <Trash2 size={18} />
+      </button>
+    </div>
   );
 }
