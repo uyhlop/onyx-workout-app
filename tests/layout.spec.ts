@@ -89,7 +89,10 @@ for (const width of [320, 390, 1440]) {
     // Edit a cardio entry (HR, treadmill, climb fields)
     await page.goto("/#history");
     await page.getByRole("radio", { name: /Activity/ }).click();
-    await page.getByRole("button", { name: "Edit Running" }).click();
+    await page.getByTestId("cardio-row").first().click();
+    await expect(page.getByTestId("cardio-detail")).toBeVisible();
+    await check("activity-detail");
+    await page.getByTestId("cardio-detail").getByRole("button", { name: "Edit" }).click();
     await expect(page.getByLabel("Average heart rate")).toBeVisible();
     await check("activity-editor");
     await page.keyboard.press("Escape");

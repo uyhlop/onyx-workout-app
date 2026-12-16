@@ -105,7 +105,8 @@ test("edit a logged cardio entry, with heart rate and treadmill", async ({ page,
   await page.getByLabel("Minutes").fill("30");
   await page.getByRole("button", { name: "Save" }).click();
   await page.getByRole("radio", { name: /Activity/ }).click();
-  await page.getByRole("button", { name: "Edit Running" }).click();
+  await page.getByTestId("cardio-row").first().click();
+  await page.getByTestId("cardio-detail").getByRole("button", { name: "Edit" }).click();
   await page.getByRole("radio", { name: "Treadmill" }).click();
   await page.getByLabel("Average heart rate").fill("150");
   await page.getByLabel("Max heart rate").fill("140");
@@ -114,7 +115,7 @@ test("edit a logged cardio entry, with heart rate and treadmill", async ({ page,
   await page.getByLabel("Max heart rate").fill("171");
   await page.getByLabel("Minutes").fill("35");
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByText(/35 min/)).toBeVisible();
+  await expect(page.getByTestId("cardio-row").first()).toContainText("35:00");
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("bo-ppl:data")!).activities);
   expect(stored).toHaveLength(1);
   expect(stored[0]).toMatchObject({ minutes: 35, indoor: true, avgHr: 150, maxHr: 171 });
