@@ -43,6 +43,8 @@ All screenshots are in [`docs/screenshots/`](docs/screenshots). They were captur
 
 **Progress** — Charts for strength progression per exercise (e1RM), weekly volume, sets per muscle group, workout duration, consistency calendar, monthly frequency and personal records. Filters: 7D, 30D, 90D and All. Every number comes from data you logged. With no data, the screen shows an honest empty state.
 
+In **Progress → Cardio**, choose **Week**, **Month** or **Year** and tap the date to jump back, or step through adjacent periods. **Today** returns to the current period. The charts, records and session list follow the selection. Average running pace uses total time divided by distance for runs with both measurements and shows the change from the previous period when available. **Recent** covers the last 365 days. **All** includes the full history logged in Onyx or already imported into your account, including Strava exports.
+
 **Cardio and recovery** — Log running, cycling, StairMaster, walking and rowing (duration, distance, intensity, calories) plus sauna sessions and recovery check-ins (sleep, soreness, perceived recovery). Calories are estimated from MET values when you set a body weight. Rule-based recovery advice uses your check-in and recent training volume.
 
 **Data**
