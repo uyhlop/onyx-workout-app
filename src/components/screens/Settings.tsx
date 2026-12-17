@@ -129,7 +129,7 @@ export function SettingsScreen({ data }: { data: AppData }) {
               <Link2 size={20} className="text-ink-2" aria-hidden="true" />
               <span className="min-w-0 flex-1">
                 Connections &amp; imports
-                <span className="block text-[13px] font-normal text-muted">Apple Health, Strava, assistants</span>
+                <span className="block text-[13px] font-normal text-muted">Apple Health, Strava, ChatGPT and Claude</span>
               </span>
               <ChevronRight size={18} className="text-muted" aria-hidden="true" />
             </a>
