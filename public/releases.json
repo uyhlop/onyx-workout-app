@@ -1,0 +1,91 @@
+{
+  "releases": [
+    {
+      "version": "1.3.0",
+      "date": "2026-12-17",
+      "title": "Safer syncing on shared devices, and this What's new",
+      "groups": [
+        {
+          "label": "New",
+          "items": [
+            "When a new version is ready, the app says what's in it and what tapping Update does, then shows this list once after updating.",
+            "Signing out can also remove your data from the device, for shared phones and computers."
+          ]
+        },
+        {
+          "label": "Fixed",
+          "items": [
+            "Signing in on a device that holds someone else's workouts now asks what to do. Nothing is merged without your say.",
+            "Editing your program on one device and logging a set on another no longer undoes the program edit. Settings, profile, program, notes and recovery checks now sync separately.",
+            "Deleted workouts stop piling up in the sync record after a year."
+          ]
+        }
+      ],
+      "prs": [11]
+    },
+    {
+      "version": "1.2.0",
+      "date": "2026-12-16",
+      "title": "Your full activity history, faster",
+      "groups": [
+        {
+          "label": "New",
+          "items": [
+            "History shows every workout you've imported, like your Strava runs, next to the ones logged in Onyx, grouped by month with totals.",
+            "Tap any run, ride or walk for its full details: distance, moving time, pace, heart rate, climb, and how it compares with your history.",
+            "Browse cardio by week, month, year or all time, and compare your pace across periods."
+          ]
+        },
+        {
+          "label": "Improved",
+          "items": [
+            "Imported workouts are kept on your device, so they appear instantly instead of downloading every time.",
+            "History, syncing and reloading are several times faster with a long history."
+          ]
+        }
+      ],
+      "prs": [8, 9, 10]
+    },
+    {
+      "version": "1.1.0",
+      "date": "2026-12-11",
+      "title": "Setup that builds your plan, and a round of fixes",
+      "groups": [
+        {
+          "label": "New",
+          "items": [
+            "First-run setup asks for your goals, health details, training history and schedule, then builds a plan for you.",
+            "A plate calculator, and the screen stays on during a workout."
+          ]
+        },
+        {
+          "label": "Fixed",
+          "items": [
+            "Choosing kilograms in setup now uses kilogram weight steps, and switching units converts your profile too.",
+            "Two workouts on the same day count as one day toward your weekly goal.",
+            "Pull-ups and other bodyweight lifts now count toward your volume.",
+            "Workouts logged in the app show up in ChatGPT's weekly summary."
+          ]
+        }
+      ],
+      "prs": [5, 6, 7]
+    },
+    {
+      "version": "1.0.0",
+      "date": "2026-12-10",
+      "title": "Accounts, Apple Health and ChatGPT",
+      "groups": [
+        {
+          "label": "New",
+          "items": [
+            "Sign in to sync your training across devices.",
+            "Import from Apple Health and Strava, with all your cardio in one place.",
+            "Connect ChatGPT to ask about your training and log workouts by chat.",
+            "Faster logging: empty workouts, timed and distance sets, supersets, and editing finished workouts."
+          ]
+        }
+      ],
+      "prs": [1, 2, 3, 4]
+    }
+  ]
+}

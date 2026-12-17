@@ -123,6 +123,15 @@ assistant connector are described in **[docs/INTEGRATIONS.md](docs/INTEGRATIONS.
 - API (`server/`): https://onyx-api-sigma.vercel.app (MCP endpoint `/mcp`)
 - iOS companion source: [`ios/`](ios/README.md) (not compiled yet)
 
+### Release notes
+
+Every merged pull request ships as an app update. Before merging, add an entry to
+the top of [`public/releases.json`](public/releases.json) (or extend the top one):
+a new version, the date, a one-line title, short plain bullets under New /
+Improved / Fixed, and the PR numbers. Installed apps fetch this file to show
+"Update ready" with the notes, then "What's new" once after updating; Settings →
+What's new lists every release.
+
 ## Known limitations
 
 - **Apple Health needs the iOS companion for automatic sync.** Websites can't read HealthKit. Until you build `ios/` in Xcode, use **Health → Import** with the Health app's export.zip, or paste from ChatGPT. The companion source hasn't been compiled or run.

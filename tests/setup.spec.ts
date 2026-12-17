@@ -124,6 +124,7 @@ test("an existing user isn't interrupted: a card offers setup, and their program
   void errors;
   const { seed } = await import("./seed");
   await page.addInitScript(seed, { weeks: 2 });
+  await page.addInitScript(() => localStorage.setItem("onyx:seen-version", "999.0.0")); // release notes already read
   await openApp(page, MONDAY, "", { firstRun: true });
   await expect(page.getByTestId("setup-card")).toBeVisible();
   await page.getByTestId("setup-card").getByRole("button", { name: "Set up" }).click();

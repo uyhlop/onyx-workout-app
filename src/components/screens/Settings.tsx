@@ -11,6 +11,8 @@ import type { AppData, Equipment, GymProfile, Settings } from "@/lib/types";
 import { dateKey, download, fmtNum, fmtRest } from "@/lib/utils";
 import { syncConfigured } from "@/lib/sync";
 import { AccountCard } from "../Account";
+import { ChangelogSheet } from "../WhatsNew";
+import { APP_VERSION } from "@/lib/releases";
 import { navigate, openSetup } from "../App";
 import { Button, Card, Chip, Confirm, Field, inputCls, ScreenHeader, SectionTitle, Segmented, Stepper, toast, Toggle } from "../ui";
 
@@ -40,6 +42,7 @@ export function SettingsScreen({ data }: { data: AppData }) {
   const [unitChange, setUnitChange] = useState<Settings["unit"] | null>(null);
   const [clearHistory, setClearHistory] = useState(false);
   const [resetAll, setResetAll] = useState(false);
+  const [changelog, setChangelog] = useState(false);
   const [perm, setPerm] = useState<string>(() => (typeof Notification !== "undefined" ? Notification.permission : "unsupported"));
   const standalone = useIsStandalone();
   const bytes = storageBytes();
@@ -355,6 +358,11 @@ export function SettingsScreen({ data }: { data: AppData }) {
         </Card>
 
         <SectionTitle>About</SectionTitle>
+        <Button className="mb-3 w-full justify-between" onClick={() => setChangelog(true)}>
+          <span>What&apos;s new</span>
+          <span className="text-[14px] font-normal text-muted">Version {APP_VERSION}</span>
+        </Button>
+        <ChangelogSheet open={changelog} onClose={() => setChangelog(false)} />
         <Card className="mb-4 p-4 text-[13px] leading-relaxed text-muted">
           <p className="flex gap-2">
             <Info size={16} className="mt-0.5 shrink-0" aria-hidden="true" />

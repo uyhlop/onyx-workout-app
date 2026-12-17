@@ -2,7 +2,7 @@
 
 import { Cloud, CloudOff, LoaderCircle, LogOut, RefreshCw, TriangleAlert } from "lucide-react";
 import { useState } from "react";
-import { requestPasswordReset, resendConfirmation, signIn, signOut, signUp, syncConfigured, syncNow, useSync } from "@/lib/sync";
+import { requestPasswordReset, resendConfirmation, resolveConflict, signIn, signOut, signUp, syncConfigured, syncNow, useSync, type ConflictChoice } from "@/lib/sync";
 import { useNow } from "@/lib/useNow";
 import { Button, Card, Field, inputCls, Segmented, Sheet, toast } from "./ui";
 
@@ -67,17 +67,99 @@ export function AccountCard() {
         <Button size="sm" onClick={() => void syncNow()} disabled={st.state === "syncing"}>
           <RefreshCw size={16} /> Sync now
         </Button>
-        <Button
-          size="sm"
-          onClick={async () => {
-            await signOut();
-            toast("Signed out. Your data stays on this device.");
-          }}
-        >
+        <Button size="sm" onClick={() => setOpen(true)}>
           <LogOut size={16} /> Sign out
         </Button>
       </div>
+      <SignOutSheet open={open} onClose={() => setOpen(false)} />
     </Card>
+  );
+}
+
+function SignOutSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const go = async (removeData: boolean) => {
+    setBusy(true);
+    await signOut({ removeData });
+    setBusy(false);
+    onClose();
+    if (removeData) {
+      // Start clean, as on a new device.
+      window.location.replace(window.location.pathname);
+      return;
+    }
+    toast("Signed out. Your data stays on this device.");
+  };
+  return (
+    <Sheet open={open} onClose={onClose} title="Sign out">
+      <p className="text-[15px] leading-snug text-ink-2">
+        Your workouts stay in your account either way. On a shared device, remove them from here so the next person can&apos;t see them.
+      </p>
+      <div className="mt-4 grid gap-2">
+        <Button variant="primary" disabled={busy} onClick={() => void go(false)}>
+          Sign out, keep data on this device
+        </Button>
+        <Button variant="danger" disabled={busy} onClick={() => void go(true)}>
+          Sign out and remove my data from this device
+        </Button>
+      </div>
+    </Sheet>
+  );
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
+/**
+ * Shown when an account signs in on a device that holds someone's data.
+ * Nothing syncs until the person picks one of these.
+ */
+export function AccountConflictSheet() {
+  const { conflict } = useSync();
+  const [busy, setBusy] = useState(false);
+  if (!conflict) return null;
+  const who = conflict.ownerEmail ?? "someone else";
+  const counts = [plural(conflict.local.sessions, "workout"), plural(conflict.local.activities, "activity", "activities")].join(" and ");
+  const choose = async (c: ConflictChoice) => {
+    setBusy(true);
+    await resolveConflict(c);
+    setBusy(false);
+    if (c === "switch") toast(`Showing ${conflict.email ?? "your account"}'s data.`);
+    if (c === "merge") toast("This device's data was added to your account.");
+  };
+  return (
+    <Sheet open onClose={() => void choose("cancel")} title="This device has someone's data">
+      <div data-testid="account-conflict">
+        <p className="text-[15px] leading-snug text-ink-2">
+          {conflict.ownerEmail ? (
+            <>
+              The {counts} on this device belong to <strong className="text-ink">{who}</strong>.
+            </>
+          ) : (
+            <>This device has {counts} that aren&apos;t in an account yet.</>
+          )}{" "}
+          You signed in as <strong className="text-ink">{conflict.email ?? "a different account"}</strong>. Nothing has been synced yet.
+        </p>
+        {conflict.unsynced && (
+          <p className="mt-3 rounded-2xl bg-danger/15 p-3 text-[14px] text-danger" role="alert">
+            Some changes on this device never reached {who}&apos;s account. Switching accounts removes them from here.
+          </p>
+        )}
+        <div className="mt-4 grid gap-2">
+          <Button variant="primary" disabled={busy} onClick={() => void choose("switch")}>
+            Use only {conflict.email ?? "this account"}&apos;s data
+          </Button>
+          <p className="px-1 text-[13px] text-muted">
+            {conflict.ownerEmail ? `${who}'s data stays in their account and leaves this device.` : "This device's data is removed from here."}
+          </p>
+          <Button disabled={busy} onClick={() => void choose("merge")}>
+            Add this device&apos;s data to {conflict.email ?? "this account"}
+          </Button>
+          <Button variant="ghost" disabled={busy} onClick={() => void choose("cancel")}>
+            Cancel and sign out
+          </Button>
+        </div>
+      </div>
+    </Sheet>
   );
 }
 
