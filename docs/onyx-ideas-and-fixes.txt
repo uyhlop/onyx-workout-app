@@ -232,7 +232,7 @@ Week 1 (quick, high value): DONE (December 11, 2026)
 - GitHub Actions tests (bug 12)
 - Screen wake lock and plate calculator
 
-Week 2 (data safety):
+Week 2 (data safety): DONE (December 17, 2026)
 - Bug 1 (shared-device sign-in)
 - Bug 2 (per-section sync merge)
 - Tombstone pruning (bug 6)

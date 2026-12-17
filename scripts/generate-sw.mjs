@@ -56,6 +56,11 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(fetch(req).catch(() => caches.match("/", { cacheName: CACHE })));
     return;
   }
+  // Release notes describe the newest version, so always ask the network.
+  if (url.pathname === "/releases.json") {
+    event.respondWith(fetch(req).catch(() => caches.match(req, { ignoreSearch: true })));
+    return;
+  }
   if (req.mode === "navigate") {
     event.respondWith(caches.match("/", { cacheName: CACHE }).then((hit) => hit || fetch(req)));
     return;

@@ -25,6 +25,8 @@ export const SUNDAY = new Date("2026-12-13T09:00:00");
 export async function setupDone(page: Page) {
   await page.addInitScript(() => {
     if (!localStorage.getItem("bo-ppl:data")) localStorage.setItem("bo-ppl:data", JSON.stringify({ schemaVersion: 1, profile: { completedAt: 1 } }));
+    // Release notes count as read, so the one-time What's new sheet stays out of the way (tests/whatsnew.spec.ts covers it).
+    if (localStorage.getItem("onyx:seen-version") === null) localStorage.setItem("onyx:seen-version", "999.0.0");
   });
 }
 

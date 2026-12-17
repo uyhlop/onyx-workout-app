@@ -125,6 +125,7 @@ test("imported workouts reopen instantly from the saved copy, which sign-out cle
   net.stall = false;
   await tab(page, "Settings");
   await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out, keep data on this device" }).click();
   await expect.poll(saved).toBe(0);
 });
 

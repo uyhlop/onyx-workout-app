@@ -88,3 +88,43 @@ test.describe("PWA + offline", () => {
     await context.setOffline(false);
   });
 });
+
+test.describe("app updates", () => {
+  test.use({ serviceWorkers: "allow" });
+
+  test("a new version shows a banner that explains the update and its notes, then applies it", async ({ page, request, errors }) => {
+    void errors;
+    const current = (await (await request.get("/releases.json")).json()) as { releases: { version: string }[] };
+    // Release notes for the "next deploy", answered in the page so the service worker's own traffic is untouched.
+    await page.addInitScript(() => {
+      const real = window.fetch.bind(window);
+      window.fetch = async (input, init) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        if (!url.includes("/releases.json") || !(window as unknown as { nextDeploy?: boolean }).nextDeploy) return real(input, init);
+        const data = await (await real(input, init)).json();
+        data.releases.unshift({ version: "99.0.0", date: "2026-12-31", title: "A synthetic next release", groups: [{ label: "New", items: ["Something new"] }] });
+        return new Response(JSON.stringify(data), { headers: { "content-type": "application/json" } });
+      };
+    });
+    await setupDone(page);
+    await page.goto("/");
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.reload();
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+    await expect(page.getByTestId("update-banner")).toHaveCount(0);
+
+    await page.evaluate(() => ((window as unknown as { nextDeploy?: boolean }).nextDeploy = true));
+    // Same scope, new script URL: the browser installs it as a waiting update, like a fresh deploy.
+    await page.evaluate(() => navigator.serviceWorker.register("/sw.js?deploy=next", { scope: "/" }));
+    const banner = page.getByTestId("update-banner");
+    await expect(banner).toContainText("99.0.0", { timeout: 15_000 });
+    await banner.getByRole("button", { name: /what's new/i }).click();
+    const sheet = page.getByTestId("update-sheet");
+    await expect(sheet.getByTestId("update-explainer")).toBeVisible();
+    await expect(sheet).toContainText("A synthetic next release");
+    await expect(sheet).not.toContainText(`Version ${current.releases[0].version}`); // only what's newer
+    await Promise.all([page.waitForEvent("load"), page.getByRole("button", { name: "Update now" }).click()]);
+    await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
+    expect(await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL)).toContain("deploy=next");
+  });
+});

@@ -7,6 +7,7 @@ import { initSync } from "@/lib/sync";
 import { needsSetup } from "@/lib/plan";
 import { flush, store, useApp, useSaveError } from "@/lib/store";
 import { usePrefetchCardio } from "@/lib/useCardio";
+import { setWaitingUpdate } from "@/lib/update";
 import type { Theme } from "@/lib/types";
 import { cx } from "@/lib/utils";
 import { HistoryScreen } from "./screens/History";
@@ -14,9 +15,12 @@ import { ProgramScreen } from "./screens/Program";
 import { ProgressScreen } from "./screens/Progress";
 import { SettingsScreen } from "./screens/Settings";
 import { TodayScreen } from "./screens/Today";
+import { AccountConflictSheet } from "./Account";
+import { UpdateBanner, WhatsNewAfterUpdate } from "./WhatsNew";
+import { markSeen, seenVersion } from "@/lib/releases";
 import { RestTimerBar } from "./RestTimer";
 import { SetupFlow } from "./Setup";
-import { toast, Toasts } from "./ui";
+import { Toasts } from "./ui";
 
 export type Tab = "today" | "program" | "history" | "progress" | "health" | "settings" | "setup";
 // Connections & imports (formerly the Health tab) is opened from Settings and
@@ -89,8 +93,8 @@ function registerServiceWorker() {
   navigator.serviceWorker
     .register("/sw.js", { scope: "/" })
     .then((reg) => {
-      const offerUpdate = (w: ServiceWorker) =>
-        toast("A new version is ready.", { label: "Update", run: () => w.postMessage("skip-waiting") }, 15000);
+      // The banner explains the update and its notes before anyone taps Update.
+      const offerUpdate = (w: ServiceWorker) => setWaitingUpdate(w);
       if (reg.waiting && navigator.serviceWorker.controller) offerUpdate(reg.waiting);
       reg.addEventListener("updatefound", () => {
         const w = reg.installing;
@@ -133,7 +137,11 @@ export function App() {
   }, [theme]);
 
   // Setting state during render (not in an effect) is React's pattern for deriving from a prop once.
-  if (data && setupOnLaunch === null) setSetupOnLaunch(needsSetup(data));
+  if (data && setupOnLaunch === null) {
+    setSetupOnLaunch(needsSetup(data));
+    // A fresh install starts on the current version, so finishing setup doesn't pop up release notes.
+    if (!seenVersion() && !data.sessions.length && !data.activities.length && !data.profile.completedAt) markSeen();
+  }
 
   if (!data) {
     return (
@@ -162,6 +170,7 @@ export function App() {
       <main
         className={cx("mx-auto w-full max-w-2xl", timerVisible ? "pb-[calc(env(safe-area-inset-bottom)+168px)]" : "pb-[calc(env(safe-area-inset-bottom)+96px)]")}
       >
+        <UpdateBanner />
         {tab === "today" && <TodayScreen data={data} />}
         {tab === "program" && <ProgramScreen data={data} />}
         {tab === "history" && <HistoryScreen data={data} />}
@@ -212,6 +221,8 @@ export function App() {
           })}
         </ul>
       </nav>
+      <AccountConflictSheet />
+      <WhatsNewAfterUpdate />
       <Toasts />
     </>
   );

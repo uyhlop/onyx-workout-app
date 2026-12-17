@@ -9,15 +9,19 @@
  * - sessions, activities and custom exercises are unioned by id
  *   (same id on both sides: the side changed most recently wins);
  * - deletions are recorded as tombstones (id → time) and travel with the data;
- * - everything else (settings, program, notes, active workout, timer) comes
- *   from the side changed most recently.
+ *   they are dropped after a year;
+ * - settings, profile, program, exercise notes, recovery checks and the active
+ *   workout each come from the side that changed that section most recently.
+ *
+ * Local data belongs to one account. When a different account signs in on
+ * this device, nothing is merged until the person chooses what to do.
  */
 
 import { idbClear } from "./idb";
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import { useSyncExternalStore } from "react";
 import { callbackUrl, friendlyAuthError, parseCallback } from "./authRedirect";
-import { migrate } from "./storage";
+import { BACKUP_KEY, defaultData, migrate } from "./storage";
 import { store } from "./store";
 import type { AppData } from "./types";
 
@@ -33,26 +37,56 @@ const AUTH_KEY = "bo-ppl:auth";
 const TABLE = "app_data";
 
 type Tombstones = Record<string, number>;
+
+/** Parts of the document that are merged as a whole, each by its own last change. */
+export const SECTIONS = ["settings", "profile", "program", "exerciseNotes", "recoveryChecks", "active"] as const;
+export type Section = (typeof SECTIONS)[number];
+export type SectionTimes = Partial<Record<Section, number>>;
+/** When a document and each of its sections last changed (ms). */
+export interface DocTimes {
+  doc: number;
+  sections: SectionTimes;
+}
+
+/** Deletions older than this are forgotten; a device offline for longer could bring an item back. */
+export const TOMBSTONE_TTL_MS = 365 * 86400e3;
+
 interface Meta {
   tombstones: Tombstones;
   /** Last local change (ms). */
   changedAt: number;
+  /** Last local change per section (ms); missing sections fall back to changedAt. */
+  sections: SectionTimes;
   /** Local changes not yet uploaded. */
   dirty: boolean;
   syncedAt: number | null;
+  /** The account this device's data belongs to, once it has synced. */
+  owner: string | null;
+  ownerEmail: string | null;
 }
 
 export type SyncState = "signed-out" | "idle" | "syncing" | "offline" | "error";
+/** A different account signed in on a device holding someone's data: sync waits for a choice. */
+export interface AccountConflict {
+  email: string | null;
+  /** Who this device's data belongs to, when known. */
+  ownerEmail: string | null;
+  /** Workouts and activities on this device. */
+  local: { sessions: number; activities: number };
+  /** Changes on this device that never reached its owner's account. */
+  unsynced: boolean;
+}
 export interface SyncStatus {
   ready: boolean;
   email: string | null;
   state: SyncState;
   error: string | null;
   syncedAt: number | null;
+  conflict: AccountConflict | null;
 }
 
 // ---------- status store ----------
-let status: SyncStatus = { ready: false, email: null, state: "signed-out", error: null, syncedAt: null };
+let status: SyncStatus = { ready: false, email: null, state: "signed-out", error: null, syncedAt: null, conflict: null };
 const listeners = new Set<() => void>();
 function setStatus(p: Partial<SyncStatus>) {
   status = { ...status, ...p };
@@ -73,9 +107,18 @@ export function useSync(): SyncStatus {
 function loadMeta(): Meta {
   try {
     const m = JSON.parse(localStorage.getItem(META_KEY) || "null");
-    if (m && typeof m === "object") return { tombstones: m.tombstones ?? {}, changedAt: m.changedAt ?? 0, dirty: !!m.dirty, syncedAt: m.syncedAt ?? null };
+    if (m && typeof m === "object")
+      return {
+        tombstones: m.tombstones ?? {},
+        changedAt: m.changedAt ?? 0,
+        sections: m.sections && typeof m.sections === "object" ? m.sections : {},
+        dirty: !!m.dirty,
+        syncedAt: m.syncedAt ?? null,
+        owner: typeof m.owner === "string" ? m.owner : null,
+        ownerEmail: typeof m.ownerEmail === "string" ? m.ownerEmail : null,
+      };
   } catch {}
-  return { tombstones: {}, changedAt: 0, dirty: true, syncedAt: null };
+  return { tombstones: {}, changedAt: 0, sections: {}, dirty: true, syncedAt: null, owner: null, ownerEmail: null };
 }
 function saveMeta(m: Meta) {
   try {
@@ -139,16 +182,82 @@ export function mergeTombstones(a: Tombstones, b: Tombstones): Tombstones {
   return out;
 }
 
-export function mergeDocs(local: AppData, localAt: number, remote: AppData, remoteAt: number, tomb: Tombstones): AppData {
-  const localNewer = localAt >= remoteAt;
+/** Drop deletions older than TOMBSTONE_TTL_MS. */
+export function pruneTombstones(t: Tombstones, now: number): Tombstones {
+  const cutoff = now - TOMBSTONE_TTL_MS;
+  const out: Tombstones = {};
+  for (const [k, v] of Object.entries(t)) if (v >= cutoff) out[k] = v;
+  return out;
+}
+
+function sectionAt(t: DocTimes, s: Section): number {
+  return t.sections[s] ?? t.doc;
+}
+
+/** Latest change per section across both sides. */
+export function mergeTimes(a: DocTimes, b: DocTimes): DocTimes {
+  const sections: SectionTimes = {};
+  for (const s of SECTIONS) sections[s] = Math.max(sectionAt(a, s), sectionAt(b, s));
+  return { doc: Math.max(a.doc, b.doc), sections };
+}
+
+const asTimes = (t: number | DocTimes): DocTimes => (typeof t === "number" ? { doc: t, sections: {} } : t);
+
+export function mergeDocs(local: AppData, localAt: number | DocTimes, remote: AppData, remoteAt: number | DocTimes, tomb: Tombstones): AppData {
+  const lt = asTimes(localAt);
+  const rt = asTimes(remoteAt);
+  const localNewer = lt.doc >= rt.doc;
   const newer = localNewer ? local : remote;
   const older = localNewer ? remote : local;
+  // Each section from whichever side changed it last (ties keep this device's copy).
+  const pick = (s: Section) => (sectionAt(lt, s) >= sectionAt(rt, s) ? local : remote);
   const sessions = mergeById(older.sessions, newer.sessions, tomb).sort((a, b) => a.startedAt - b.startedAt);
   const activities = mergeById(older.activities, newer.activities, tomb).sort((a, b) => a.at - b.at);
   const customExercises = mergeById(older.customExercises, newer.customExercises, tomb);
-  let active = newer.active;
+  const activeFrom = pick("active");
+  let active = activeFrom.active;
   if (active && (active.id in tomb || sessions.some((s) => s.id === active!.id))) active = null;
-  return { ...newer, createdAt: Math.min(local.createdAt, remote.createdAt), sessions, activities, customExercises, active, timer: active ? newer.timer : null };
+  return {
+    ...newer,
+    createdAt: Math.min(local.createdAt, remote.createdAt),
+    settings: pick("settings").settings,
+    profile: pick("profile").profile,
+    program: pick("program").program,
+    exerciseNotes: pick("exerciseNotes").exerciseNotes,
+    recoveryChecks: pick("recoveryChecks").recoveryChecks,
+    sessions,
+    activities,
+    customExercises,
+    active,
+    timer: active ? activeFrom.timer : null,
+  };
+}
+
+/** Sections whose content changed between two versions of the document. */
+export function changedSections(prev: AppData, next: AppData): Section[] {
+  return SECTIONS.filter((s) => (s === "active" ? prev.active !== next.active || prev.timer !== next.timer : prev[s] !== next[s]));
+}
+
+// Section times travel inside the synced document. "at" records the document
+// time they were written with: a copy of the app from before section merging
+// keeps the field but not its meaning, so a mismatch means they are stale.
+const SYNC_FIELD = "_sync";
+interface SyncField {
+  at: number;
+  sections: SectionTimes;
+}
+
+/** Split a synced row into the document and its change times. */
+export function readRemote(raw: unknown, changedAt: number): { doc: AppData; times: DocTimes } {
+  const { [SYNC_FIELD]: field, ...rest } = (raw ?? {}) as Record<string, unknown>;
+  const f = field as SyncField | undefined;
+  const fresh = f && typeof f === "object" && f.at === changedAt && f.sections && typeof f.sections === "object";
+  return { doc: migrate(rest), times: { doc: changedAt, sections: fresh ? f.sections : {} } };
+}
+
+/** The document as uploaded, with its section times. */
+export function writeRemote(doc: AppData, times: DocTimes): Record<string, unknown> {
+  return { ...doc, [SYNC_FIELD]: { at: times.doc, sections: times.sections } satisfies SyncField };
 }
 
 /** Ids present before a change and gone after it. */
@@ -203,8 +312,10 @@ export function initSync() {
   store.onChange((prev, next, fromSync) => {
     if (fromSync) return;
     const m = loadMeta();
-    for (const id of removedIds(prev, next)) m.tombstones[id] = Date.now();
-    m.changedAt = Date.now();
+    const now = Date.now();
+    for (const id of removedIds(prev, next)) m.tombstones[id] = now;
+    for (const sec of changedSections(prev, next)) m.sections[sec] = now;
+    m.changedAt = now;
     m.dirty = true;
     saveMeta(m);
     changeSeq++;
@@ -237,16 +348,118 @@ function schedulePush() {
   pushTimer = setTimeout(() => void syncNow(), 1500);
 }
 
+let pending: { id: string; email: string | null } | null = null;
+
+/** Real personal data on this device (not just the defaults). */
+function hasLocalData(d: AppData): boolean {
+  return d.sessions.length > 0 || d.activities.length > 0 || !!d.active || d.customExercises.length > 0 || !!d.profile.completedAt;
+}
+
+let checking: string | null = null;
+
 async function onSignedIn(id: string, email: string | null) {
-  if (userId === id) return;
+  if (userId === id || pending?.id === id || checking === id) return;
+  checking = id;
+  try {
+    await checkOwner(id, email);
+  } finally {
+    checking = null;
+  }
+}
+
+async function checkOwner(id: string, email: string | null) {
+  const meta = loadMeta();
+  const local = store.get();
+  let ask = false;
+  if (meta.owner && meta.owner !== id) {
+    ask = hasLocalData(local);
+    // Nothing personal here: start this account's sync records afresh.
+    if (!ask) saveMeta({ tombstones: {}, changedAt: 0, sections: {}, dirty: false, syncedAt: null, owner: id, ownerEmail: email });
+  } else if (!meta.owner) {
+    // Synced before this check existed: the data already lives in this account.
+    if (meta.syncedAt) saveMeta({ ...meta, owner: id, ownerEmail: email });
+    // Never synced: only ask when both this device and the account hold data.
+    else if (hasLocalData(local)) ask = await accountHasData(id);
+  }
+  if (ask) {
+    pending = { id, email };
+    setStatus({
+      ready: true,
+      email: null,
+      state: "signed-out",
+      error: null,
+      conflict: {
+        email,
+        ownerEmail: meta.owner && meta.owner !== id ? meta.ownerEmail : null,
+        local: { sessions: local.sessions.length, activities: local.activities.length },
+        unsynced: !!meta.owner && meta.owner !== id && meta.dirty,
+      },
+    });
+    return;
+  }
+  await startSync(id, email);
+}
+
+async function accountHasData(id: string): Promise<boolean> {
+  try {
+    const c = await getClient();
+    const { data } = await c.from(TABLE).select("data").eq("user_id", id).maybeSingle();
+    if (!data) return false;
+    return hasLocalData(readRemote(data.data, 0).doc);
+  } catch {
+    return true; // Can't tell: ask rather than merge.
+  }
+}
+
+async function startSync(id: string, email: string | null) {
+  pending = null;
   userId = id;
-  setStatus({ ready: true, email, state: "idle", error: null, syncedAt: loadMeta().syncedAt });
+  setStatus({ ready: true, email, state: "idle", error: null, syncedAt: loadMeta().syncedAt, conflict: null });
   await syncNow();
   subscribe();
 }
 
+export type ConflictChoice = "switch" | "merge" | "cancel";
+
+/**
+ * Answer an account conflict:
+ * - switch: this device shows the signed-in account's data; the other
+ *   person's data stays in their own account;
+ * - merge: add this device's data to the signed-in account;
+ * - cancel: sign out and leave everything as it was.
+ */
+export async function resolveConflict(choice: ConflictChoice) {
+  const p = pending;
+  if (!p) return;
+  if (choice === "cancel") {
+    pending = null;
+    const c = await getClient();
+    await c.auth.signOut().catch(() => {});
+    onSignedOut();
+    return;
+  }
+  const meta = loadMeta();
+  if (choice === "switch") {
+    // Start from an empty document; the first sync brings in the account's data.
+    saveMeta({ tombstones: {}, changedAt: 0, sections: {}, dirty: false, syncedAt: null, owner: p.id, ownerEmail: p.email });
+    replaceLocal(defaultData());
+  } else saveMeta({ ...meta, owner: p.id, ownerEmail: p.email });
+  await startSync(p.id, p.email);
+}
+
+/** Replace everything on this device, including the rolling backup. */
+function replaceLocal(d: AppData) {
+  store.set(d, true, true);
+  try {
+    localStorage.removeItem(BACKUP_KEY);
+    localStorage.removeItem("bo-ppl:cardio-cache");
+  } catch {}
+  void idbClear();
+}
+
 function onSignedOut() {
   userId = null;
+  pending = null;
   // Imported-cardio cache belongs to the account (see cardioRemote.ts).
   try {
     localStorage.removeItem("bo-ppl:cardio-cache");
@@ -254,7 +467,7 @@ function onSignedOut() {
   void idbClear();
   if (channel && client) void client.removeChannel(channel);
   channel = null;
-  setStatus({ ready: true, email: null, state: "signed-out", error: null });
+  setStatus({ ready: true, email: null, state: "signed-out", error: null, conflict: null });
 }
 
 function subscribe() {
@@ -298,16 +511,19 @@ async function syncOnce() {
     if (error) throw error;
     const meta = loadMeta();
     const local = store.get();
+    const localTimes: DocTimes = { doc: meta.changedAt, sections: meta.sections };
     let merged = local;
-    let tomb = meta.tombstones;
-    let changedAt = meta.changedAt;
+    let tomb = pruneTombstones(meta.tombstones, Date.now());
+    let times = mergeTimes(localTimes, localTimes);
     let remote: AppData | null = null;
+    let remoteTimes: DocTimes | null = null;
     if (row) {
-      remote = migrate(row.data);
-      tomb = mergeTombstones(meta.tombstones, (row.tombstones as Tombstones) ?? {});
-      merged = mergeDocs(local, meta.changedAt, remote, Number(row.changed_at) || 0, tomb);
-      changedAt = Math.max(meta.changedAt, Number(row.changed_at) || 0);
+      ({ doc: remote, times: remoteTimes } = readRemote(row.data, Number(row.changed_at) || 0));
+      tomb = pruneTombstones(mergeTombstones(meta.tombstones, (row.tombstones as Tombstones) ?? {}), Date.now());
+      merged = mergeDocs(local, localTimes, remote, remoteTimes, tomb);
+      times = mergeTimes(localTimes, remoteTimes);
     }
+    const changedAt = times.doc;
     if (userId !== uid) return;
     // Don't clobber edits made while the request was in flight; the next round merges them.
     if (changeSeq !== seqAtStart) {
@@ -315,16 +531,17 @@ async function syncOnce() {
       return;
     }
     if (!sameJson(merged, local)) store.set(merged, true, true);
-    const needPush = !row || !sameJson(merged, remote) || !sameJson(tomb, row.tombstones ?? {});
+    const needPush =
+      !row || !sameJson(merged, remote) || !sameJson(tomb, row.tombstones ?? {}) || !remoteTimes || !sameJson(times, mergeTimes(remoteTimes, remoteTimes));
     if (needPush) {
       lastPushedAt = changedAt;
       const { error: upErr } = await c
         .from(TABLE)
-        .upsert({ user_id: uid, data: merged, tombstones: tomb, changed_at: changedAt, updated_at: new Date().toISOString() });
+        .upsert({ user_id: uid, data: writeRemote(merged, times), tombstones: tomb, changed_at: changedAt, updated_at: new Date().toISOString() });
       if (upErr) throw upErr;
     }
     const now = Date.now();
-    saveMeta({ tombstones: tomb, changedAt, dirty: changeSeq !== seqAtStart, syncedAt: now });
+    saveMeta({ tombstones: tomb, changedAt, sections: times.sections, dirty: changeSeq !== seqAtStart, syncedAt: now, owner: uid, ownerEmail: status.email });
     setStatus({ state: "idle", syncedAt: now, error: null });
   } catch (e) {
     if (isOffline(e)) return setStatus({ state: "offline", error: null });
@@ -414,11 +631,21 @@ export async function updatePassword(password: string): Promise<string | null> {
   }
 }
 
-export async function signOut() {
+/**
+ * Sign out. With removeData, this device is cleared afterwards (the account
+ * keeps its copy), so the next person using it sees none of it.
+ */
+export async function signOut({ removeData = false } = {}) {
   if (userId && loadMeta().dirty) await syncNow().catch(() => {});
   const c = await getClient();
   await c.auth.signOut().catch(() => {});
   onSignedOut();
+  if (removeData) {
+    try {
+      localStorage.removeItem(META_KEY);
+    } catch {}
+    replaceLocal(defaultData());
+  }
 }
 
 export type CallbackOutcome =
