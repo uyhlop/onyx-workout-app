@@ -456,7 +456,7 @@ export function SetupFlow({ data, mode, onExit }: { data: AppData; mode: "new" |
             {syncConfigured && !sync.email && (
               <Card className="p-4">
                 <p className="text-[15px] font-semibold">Back up to an account</p>
-                <p className="mt-0.5 text-[13px] leading-snug text-muted">Optional. Sync your plan and workouts across devices and connect assistants like ChatGPT.</p>
+                <p className="mt-0.5 text-[13px] leading-snug text-muted">Optional. Sync your plan and workouts across devices and link ChatGPT or Claude so you can log workouts by chatting.</p>
                 <Button className="mt-3 w-full" onClick={() => setAuthOpen("up")} disabled={!sync.ready}>
                   Create account
                 </Button>

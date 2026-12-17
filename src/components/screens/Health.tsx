@@ -31,7 +31,7 @@ import type { AppData } from "@/lib/types";
 import { useNow } from "@/lib/useNow";
 import { cx, fmtNum } from "@/lib/utils";
 import { fmtDistance, fmtPace, M_PER_MI, type DistanceUnit } from "@/lib/units";
-import { Button, Card, Confirm, Empty, ScreenHeader, SectionTitle, toast } from "../ui";
+import { Button, Card, Chip, Confirm, Empty, ScreenHeader, SectionTitle, toast } from "../ui";
 
 const TYPE_LABEL: Record<string, string> = {
   running: "Run",
@@ -87,7 +87,7 @@ export function HealthScreen({ data }: { data: AppData }) {
         <BackToSettings />
         <ScreenHeader title="Connections" />
         <Empty icon={<HeartPulse size={26} />} title="Sign in to bring in Apple Health">
-          Apple Health workouts, imports and assistant connections live in your Onyx account. Sign in from Settings, then come back here.
+          Apple Health workouts, imports and links to ChatGPT or Claude live in your Onyx account. Sign in from Settings, then come back here.
         </Empty>
         <div className="px-5">
           <Button variant="primary" className="w-full" onClick={() => navigate("settings")}>
@@ -142,7 +142,7 @@ function SignedInHealth({ unit }: { unit: DistanceUnit }) {
       <BackToSettings />
       <ScreenHeader
         title="Connections"
-        subtitle="Apple Health, imports and assistants"
+        subtitle="Apple Health, imports, ChatGPT and Claude"
         right={
           <Button size="sm" onClick={syncNowAll} disabled={busy} aria-label="Sync now">
             <RefreshCw size={17} className={cx(busy && "animate-spin")} aria-hidden="true" />
@@ -570,21 +570,53 @@ function History({ ov, now }: { ov: HealthOverview; now: number }) {
   );
 }
 
+const ASSISTANT_STEPS: Record<"chatgpt" | "claude", string[]> = {
+  chatgpt: [
+    "Tap “Copy Onyx link” below.",
+    "Open ChatGPT (easiest on a computer, at chatgpt.com) and go to Settings → Apps & Connectors.",
+    "If you don’t see a way to add your own, turn on Developer mode under Advanced settings first.",
+    "Choose Create, name it “Onyx”, paste the link, and save.",
+    "An Onyx page opens: enter your Onyx email and password and tap “Sign in and allow”.",
+  ],
+  claude: [
+    "Tap “Copy Onyx link” below.",
+    "Open Claude (easiest on a computer, at claude.ai) and go to Settings → Connectors.",
+    "Choose “Add custom connector”, name it “Onyx”, and paste the link.",
+    "Choose Connect. An Onyx page opens: enter your Onyx email and password and tap “Sign in and allow”.",
+  ],
+};
+
 function Assistants({ ov, now, onChange }: { ov: HealthOverview; now: number; onChange: () => void }) {
   const [revoke, setRevoke] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [app, setApp] = useState<"chatgpt" | "claude">("chatgpt");
   const url = `${API_URL}/mcp`;
+  const none = ov.apps.length === 0;
   return (
     <>
-      <SectionTitle>Assistants</SectionTitle>
+      <SectionTitle>ChatGPT and Claude</SectionTitle>
       <Card className="divide-y divide-line/60" data-testid="assistants">
+        <div className="p-4 text-[14px] leading-relaxed text-ink-2">
+          <p className="flex items-center gap-2 text-[15px] font-semibold text-ink">
+            <Bot size={18} aria-hidden="true" /> Talk to Onyx from your AI chat app
+          </p>
+          <p className="mt-1">
+            Link your Onyx account to ChatGPT or Claude. Then just type what you did, or ask about your training, and it updates or reads Onyx for you. For example:
+          </p>
+          <ul className="mt-2 space-y-1 text-ink">
+            <li>“Log a 3 mile run I did this morning in 28 minutes.”</li>
+            <li>“How has my bench press changed this month?”</li>
+            <li>“What did I train last week?”</li>
+          </ul>
+        </div>
+
         {ov.apps.map((a) => (
           <div key={a.client_id} className="flex items-center gap-3 p-4">
-            <Bot size={20} className="shrink-0 text-ink-2" aria-hidden="true" />
+            <Check size={20} className="shrink-0 text-ink-2" aria-hidden="true" />
             <div className="min-w-0 flex-1">
               <p className="truncate text-[15px] font-semibold">{a.client_name}</p>
               <p className="text-[13px] text-muted">
-                {a.scopes.includes("onyx.write") ? "Can read and log workouts" : "Can read workouts"} · used {ago(a.last_used_at ?? a.connected_at, now)}
+                Linked · {a.scopes.includes("onyx.write") ? "can see and add workouts" : "can see workouts"} · last used {ago(a.last_used_at ?? a.connected_at, now)}
               </p>
             </div>
             <Button size="sm" variant="ghost" onClick={() => setRevoke(a.client_id)}>
@@ -592,28 +624,55 @@ function Assistants({ ov, now, onChange }: { ov: HealthOverview; now: number; on
             </Button>
           </div>
         ))}
-        <div className="p-4 text-[13px] leading-relaxed text-muted">
-          <p>
-            Connect ChatGPT or Claude so you can say “log my run” or ask about your training. Add a custom connector with this URL and sign in with your Onyx account:
-          </p>
-          <button
-            type="button"
-            className="mt-2 flex w-full min-h-11 items-center justify-between gap-2 rounded-2xl bg-field px-3 text-left font-mono text-[13px] text-ink"
+
+        <details className="group p-4" open={none} data-testid="assistant-howto">
+          <summary className="cursor-pointer list-none text-[15px] font-semibold">
+            {none ? "How to link it (about 2 minutes)" : "Link another app"}
+          </summary>
+          <div className="mt-3 flex gap-2" role="group" aria-label="Which app?">
+            <Chip active={app === "chatgpt"} onClick={() => setApp("chatgpt")}>
+              ChatGPT
+            </Chip>
+            <Chip active={app === "claude"} onClick={() => setApp("claude")}>
+              Claude
+            </Chip>
+          </div>
+          <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-[14px] leading-relaxed text-ink-2">
+            {ASSISTANT_STEPS[app].map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+          <Button
+            variant="primary"
+            className="mt-3 w-full"
             onClick={async () => {
               await navigator.clipboard?.writeText(url).catch(() => {});
               setCopied(true);
               setTimeout(() => setCopied(false), 2000);
             }}
           >
-            <span className="truncate">{url}</span>
-            {copied ? <Check size={16} aria-label="Copied" /> : <ClipboardCopy size={16} aria-label="Copy" />}
-          </button>
+            {copied ? <Check size={16} aria-hidden="true" /> : <ClipboardCopy size={16} aria-hidden="true" />} {copied ? "Link copied" : "Copy Onyx link"}
+          </Button>
+          <p className="mt-2 break-all text-center font-mono text-[12px] text-muted">{url}</p>
+          <p className="mt-3 text-[13px] leading-relaxed text-muted">
+            Menu names change now and then, so yours may look slightly different. Adding your own connector may need a paid ChatGPT or Claude plan.
+          </p>
+        </details>
+
+        <div className="p-4 text-[13px] leading-relaxed text-muted">
+          <p className="font-semibold text-ink-2">Good to know</p>
+          <ul className="mt-1 list-disc space-y-1 pl-5">
+            <li>It only sees your Onyx workouts and profile, nothing else on your phone or in your other apps.</li>
+            <li>You approve it by signing in to Onyx, and can disconnect it here at any time.</li>
+            <li>What you ask, and the Onyx data used to answer it, is handled by that app&apos;s company (OpenAI or Anthropic) under their privacy policy.</li>
+            <li>For the technically curious: this link is an MCP server, the standard way AI apps connect to other services.</li>
+          </ul>
         </div>
       </Card>
       <Confirm
         open={!!revoke}
-        title="Disconnect this assistant?"
-        message="It immediately loses access to your Onyx data. Workouts it already logged stay. You can reconnect later."
+        title="Disconnect this app?"
+        message="It immediately loses access to your Onyx data. Workouts it already added stay. You can link it again later."
         confirmLabel="Disconnect"
         danger
         onCancel={() => setRevoke(null)}

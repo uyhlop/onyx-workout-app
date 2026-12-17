@@ -1,6 +1,22 @@
 {
   "releases": [
     {
+      "version": "1.3.1",
+      "date": "2026-12-17",
+      "title": "Linking ChatGPT or Claude, explained simply",
+      "prs": [12],
+      "groups": [
+        {
+          "label": "Improved",
+          "items": [
+            "Connections now explains in everyday words what linking ChatGPT or Claude does, with examples of what you can ask.",
+            "Step-by-step instructions for each app, and a one-tap button to copy your Onyx link.",
+            "A short note on what the AI app can and can't see, and how to disconnect it."
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.3.0",
       "date": "2026-12-17",
       "title": "Safer syncing on shared devices, and this What's new",
