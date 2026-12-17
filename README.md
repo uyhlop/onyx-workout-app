@@ -141,3 +141,12 @@ What's new lists every release.
 - **Background alerts:** iPhone can't play the rest-end sound or vibrate while the app is closed or locked. The timer is still correct when you come back.
 - **Estimates:** e1RM (Epley) and manual-entry calories (MET) are estimates. Imported health data is stored exactly as measured, never estimated.
 - Pull-ups and other bodyweight lifts log *added* load.
+
+## License
+
+Copyright © 2026 uyhlop. All rights reserved.
+
+This code is public so it can be read, but it is **not open source**. You may
+not copy, modify, distribute, host or reuse any part of it, including the Onyx
+name and design, without written permission. See [LICENSE](LICENSE) for the
+full terms. Third-party packages keep their own licenses.
