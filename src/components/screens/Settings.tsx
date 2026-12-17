@@ -372,6 +372,9 @@ export function SettingsScreen({ data }: { data: AppData }) {
             </span>
           </p>
           <p className="mt-2">Data format version {data.schemaVersion}.</p>
+          <p className="mt-2" data-testid="copyright">
+            © 2026 uyhlop. All rights reserved. Onyx, its code and its design may not be copied or reused without permission.
+          </p>
         </Card>
       </div>
 

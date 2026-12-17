@@ -50,6 +50,7 @@ test("a brand-new install isn't shown release notes", async ({ page, errors }) =
 test("Settings lists every release", async ({ page, errors }) => {
   void errors;
   await openApp(page, undefined, "#settings");
+  await expect(page.getByTestId("copyright")).toContainText("© 2026 uyhlop. All rights reserved.");
   await page.getByRole("button", { name: /What's new/ }).click();
   await expect(page.getByTestId("release")).toHaveCount(releases.releases.length);
   await expect(page.getByTestId("release").first()).toContainText(`Version ${latest.version}`);

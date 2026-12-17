@@ -1,6 +1,7 @@
 {
   "name": "onyx-api",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "engines": {
     "node": ">=22"
